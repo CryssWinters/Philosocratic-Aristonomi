@@ -1,0 +1,147 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidWarrant(data) {
+      return data.userId is string &&
+             data.userId.size() <= 128 &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 200 &&
+             data.affectName is string &&
+             data.affectName.size() >= 1 &&
+             data.affectName.size() <= 100 &&
+             data.empiricalAnchor is string &&
+             data.empiricalAnchor.size() >= 1 &&
+             data.empiricalAnchor.size() <= 2000 &&
+             data.philosophicalWarrant is string &&
+             data.philosophicalWarrant.size() >= 1 &&
+             data.philosophicalWarrant.size() <= 3000 &&
+             (!('counterIllusion' in data) || data.counterIllusion == null || (data.counterIllusion is string && data.counterIllusion.size() <= 1000)) &&
+             data.isActive is bool &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             (!('updatedAt' in data) || data.updatedAt == null || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidGameRun(data) {
+      return data.userId is string &&
+             data.userId.size() <= 128 &&
+             (data.taxRatePercent is number) &&
+             (data.finalTreasury is number) &&
+             (data.civicTrust is number) &&
+             (data.infrastructureHealth is number) &&
+             data.outcome is string &&
+             data.outcome.size() <= 200 &&
+             (data.ticksSurvived is int) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time;
+    }
+
+    function isValidDispatch(data) {
+      return data.authorUid is string &&
+             data.authorUid.size() <= 128 &&
+             data.authorName is string &&
+             data.authorName.size() >= 1 &&
+             data.authorName.size() <= 80 &&
+             data.sector in ['Governance', '10% Fiscal Pact', 'Orbital Ecology', 'Empirical Ethics'] &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 200 &&
+             data.body is string &&
+             data.body.size() >= 1 &&
+             data.body.size() <= 4000 &&
+             (!('warrantRef' in data) || data.warrantRef == null || (data.warrantRef is string && data.warrantRef.size() <= 200)) &&
+             (!('parentDispatchId' in data) || data.parentDispatchId == null || (data.parentDispatchId is string && data.parentDispatchId.size() <= 128)) &&
+             data.visibility == 'convention' &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time;
+    }
+
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // User warrants
+    match /users/{userId}/warrants/{warrantId} {
+      allow get, list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(warrantId) &&
+                       incoming().userId == request.auth.uid &&
+                       isValidWarrant(incoming()) &&
+                       incoming().keys().hasAll(['userId', 'title', 'affectName', 'empiricalAnchor', 'philosophicalWarrant', 'isActive', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'title', 'affectName', 'empiricalAnchor', 'philosophicalWarrant', 'counterIllusion', 'isActive', 'createdAt', 'updatedAt']);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(warrantId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidWarrant(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'affectName', 'empiricalAnchor', 'philosophicalWarrant', 'counterIllusion', 'isActive', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(warrantId);
+    }
+
+    // User game runs
+    match /users/{userId}/game_runs/{runId} {
+      allow get, list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(runId) &&
+                       incoming().userId == request.auth.uid &&
+                       isValidGameRun(incoming()) &&
+                       incoming().keys().hasAll(['userId', 'taxRatePercent', 'finalTreasury', 'civicTrust', 'infrastructureHealth', 'outcome', 'ticksSurvived', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'taxRatePercent', 'finalTreasury', 'civicTrust', 'infrastructureHealth', 'outcome', 'ticksSurvived', 'createdAt']);
+
+      allow update: if false; // Game runs are immutable logs
+      allow delete: if isOwner(userId) && isValidId(runId);
+    }
+
+    // Shared Convention Dispatches (authenticated delegates only, query-aligned visibility)
+    match /convention_dispatches/{dispatchId} {
+      allow get: if isSignedIn() && existing().visibility == 'convention';
+      allow list: if isSignedIn() && resource.data.visibility == 'convention';
+
+      allow create: if isSignedIn() &&
+                       isValidId(dispatchId) &&
+                       incoming().authorUid == request.auth.uid &&
+                       isValidDispatch(incoming()) &&
+                       incoming().keys().hasAll(['authorUid', 'authorName', 'sector', 'title', 'body', 'visibility', 'createdAt']) &&
+                       incoming().keys().hasOnly(['authorUid', 'authorName', 'sector', 'title', 'body', 'warrantRef', 'parentDispatchId', 'visibility', 'createdAt']);
+
+      allow update: if isSignedIn() &&
+                       isValidId(dispatchId) &&
+                       existing().authorUid == request.auth.uid &&
+                       incoming().authorUid == existing().authorUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidDispatch(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['sector', 'title', 'body', 'warrantRef']);
+
+      allow delete: if isSignedIn() &&
+                       isValidId(dispatchId) &&
+                       existing().authorUid == request.auth.uid;
+    }
+  }
+}

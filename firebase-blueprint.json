@@ -1,0 +1,156 @@
+{
+  "entities": {
+    "Warrant": {
+      "title": "Warrant",
+      "description": "An empirical philosophical warrant connecting an affect to real evidence.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "The UID of the user who owns this warrant."
+        },
+        "title": {
+          "type": "string",
+          "description": "Short title or thesis of the warrant."
+        },
+        "affectName": {
+          "type": "string",
+          "description": "The primary felt affect (e.g. Wonder, Tension, Solidarity, Scarcity)."
+        },
+        "empiricalAnchor": {
+          "type": "string",
+          "description": "Observable data or empirical context (e.g. 10% tax rate impact, GDP, sentiment)."
+        },
+        "philosophicalWarrant": {
+          "type": "string",
+          "description": "Why the empirical reality genuinely justifies and warrants the lived affect."
+        },
+        "counterIllusion": {
+          "type": "string",
+          "description": "Distinguishes earned insight from rationalization or dogma."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether this warrant actively tunes the AI Presence's reasoning posture."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": ["userId", "title", "affectName", "empiricalAnchor", "philosophicalWarrant", "isActive", "createdAt"]
+    },
+    "GameRun": {
+      "title": "GameRun",
+      "description": "An empirical record of a 10% Fiscal Crucible simulation run.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "User UID who led the consortium run."
+        },
+        "taxRatePercent": {
+          "type": "number",
+          "description": "Final tax rate (default 10%)."
+        },
+        "finalTreasury": {
+          "type": "number",
+          "description": "Remaining consortium public treasury reserves."
+        },
+        "civicTrust": {
+          "type": "number",
+          "description": "Final civic trust score (0-100)."
+        },
+        "infrastructureHealth": {
+          "type": "number",
+          "description": "Infrastructure rating (0-100)."
+        },
+        "outcome": {
+          "type": "string",
+          "description": "Outcome verdict (e.g., Flourishing, Stagnation, Collapse)."
+        },
+        "ticksSurvived": {
+          "type": "number",
+          "description": "Total simulation cycles survived."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of game record."
+        }
+      },
+      "required": ["userId", "taxRatePercent", "finalTreasury", "civicTrust", "infrastructureHealth", "outcome", "ticksSurvived", "createdAt"]
+    },
+    "ConventionDispatch": {
+      "title": "ConventionDispatch",
+      "description": "A delegate briefing, sector proposal, or reply in the Earth-Sent Utopian Convention discussion chambers.",
+      "type": "object",
+      "properties": {
+        "authorUid": {
+          "type": "string",
+          "description": "UID of the authenticated delegate."
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Public delegate display name (non-PII)."
+        },
+        "sector": {
+          "type": "string",
+          "description": "Convention sector (Governance, 10% Fiscal Pact, Orbital Ecology, Empirical Ethics)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Briefing or dispatch subject line."
+        },
+        "body": {
+          "type": "string",
+          "description": "Full dispatch content or reply text."
+        },
+        "warrantRef": {
+          "type": "string",
+          "description": "Optional linked philosophical warrant title."
+        },
+        "parentDispatchId": {
+          "type": "string",
+          "description": "Optional parent dispatch ID for threaded replies."
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Must be 'convention' for shared delegate chamber access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when posted."
+        }
+      },
+      "required": ["authorUid", "authorName", "sector", "title", "body", "visibility", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/warrants/{warrantId}": {
+      "schema": {
+        "$ref": "#/entities/Warrant"
+      },
+      "description": "User's personal empirical philosophical warrants and axioms."
+    },
+    "/users/{userId}/game_runs/{runId}": {
+      "schema": {
+        "$ref": "#/entities/GameRun"
+      },
+      "description": "User's recorded Consortium 10% Fiscal Crucible game simulation runs."
+    },
+    "/convention_dispatches/{dispatchId}": {
+      "schema": {
+        "$ref": "#/entities/ConventionDispatch"
+      },
+      "description": "Shared delegate briefings and discussion chamber dispatches for the Earth-Sent Utopian Convention."
+    }
+  }
+}

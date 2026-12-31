@@ -1,0 +1,6 @@
+{
+  "name": "Affect Warrant",
+  "description": "Global Consortium Project — philosophy, policy simulation, and el.forum bridge.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
