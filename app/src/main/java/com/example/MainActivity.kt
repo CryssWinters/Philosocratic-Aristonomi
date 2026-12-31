@@ -19,6 +19,7 @@ import com.example.ui.screens.refreshPersistedSession
 import com.example.ui.theme.AffectWarrantTheme
 import com.example.util.configureAppCheck
 import com.example.viewmodel.CodexViewModel
+import com.example.viewmodel.CrucibleForgeViewModel
 import com.example.viewmodel.DiscussionViewModel
 import com.example.viewmodel.ElForumViewModel
 import com.example.viewmodel.FaundeskLogViewModel
@@ -37,6 +38,7 @@ class MainActivity : ComponentActivity() {
   private val codexViewModel: CodexViewModel by viewModels()
   private val elForumViewModel: ElForumViewModel by viewModels()
   private val faundeskLogViewModel: FaundeskLogViewModel by viewModels()
+  private val crucibleForgeViewModel: CrucibleForgeViewModel by viewModels()
 
   private var forumNavSignal by mutableIntStateOf(0)
   private var targetForumDispatchId by mutableStateOf<String?>(null)
@@ -59,6 +61,7 @@ class MainActivity : ComponentActivity() {
           codexViewModel = codexViewModel,
           elForumViewModel = elForumViewModel,
           faundeskLogViewModel = faundeskLogViewModel,
+          crucibleForgeViewModel = crucibleForgeViewModel,
           forumNavSignal = forumNavSignal,
           targetForumDispatchId = targetForumDispatchId,
           onTargetForumDispatchConsumed = { targetForumDispatchId = null }
@@ -97,6 +100,7 @@ fun AppRoot(
   codexViewModel: CodexViewModel,
   elForumViewModel: ElForumViewModel,
   faundeskLogViewModel: FaundeskLogViewModel,
+  crucibleForgeViewModel: CrucibleForgeViewModel,
   forumNavSignal: Int = 0,
   targetForumDispatchId: String? = null,
   onTargetForumDispatchConsumed: () -> Unit = {}
@@ -127,6 +131,7 @@ fun AppRoot(
     codexViewModel = codexViewModel,
     elForumViewModel = elForumViewModel,
     faundeskLogViewModel = faundeskLogViewModel,
+    crucibleForgeViewModel = crucibleForgeViewModel,
     isSignedIn = currentUser != null,
     onRequestSignIn = { showSignInDialog = true },
     onSignOut = { currentUser = null },

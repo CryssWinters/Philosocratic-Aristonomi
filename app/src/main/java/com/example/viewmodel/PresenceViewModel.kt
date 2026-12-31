@@ -11,9 +11,11 @@ import com.example.data.repository.CodexRepository
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -67,7 +69,8 @@ data class ChatMessage(
   val text: String,
   val sources: List<GroundingSource> = emptyList(),
   val searchQueries: List<String> = emptyList(),
-  val provider: String = "presence" // "user", "presence", or "grok"
+  val provider: String = "presence", // "user", "presence", or "grok"
+  val isFastMode: Boolean = false
 )
 
 class PresenceViewModel(application: Application) : AndroidViewModel(application) {
@@ -101,6 +104,9 @@ class PresenceViewModel(application: Application) : AndroidViewModel(application
   private val _modelMode = MutableStateFlow(BriefingModelMode.GEMINI)
   val modelMode: StateFlow<BriefingModelMode> = _modelMode.asStateFlow()
 
+  private val _searchGroundingEnabled = MutableStateFlow(true)
+  val searchGroundingEnabled: StateFlow<Boolean> = _searchGroundingEnabled.asStateFlow()
+
   val grokConfigured: Boolean
     get() = GrokClient.isConfigured()
 
@@ -117,10 +123,34 @@ class PresenceViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
+  fun setSearchGroundingEnabled(enabled: Boolean) {
+    _searchGroundingEnabled.value = enabled
+  }
+
+  fun toggleSearchGrounding() {
+    _searchGroundingEnabled.value = !_searchGroundingEnabled.value
+  }
+
   private val conversationalModel by lazy {
     Firebase.ai.generativeModel(
       modelName = "gemini-3.8-flash",
-      tools = listOf(Tool.googleSearch())
+      tools = listOf(Tool.googleSearch()),
+      generationConfig = generationConfig {
+        thinkingConfig = thinkingConfig {
+          thinkingLevel = ThinkingLevel.LOW
+        }
+      }
+    )
+  }
+
+  private val fastConversationalModel by lazy {
+    Firebase.ai.generativeModel(
+      modelName = "gemini-3.5-flash-lite",
+      generationConfig = generationConfig {
+        thinkingConfig = thinkingConfig {
+          thinkingLevel = ThinkingLevel.MINIMAL
+        }
+      }
     )
   }
 
@@ -138,6 +168,10 @@ class PresenceViewModel(application: Application) : AndroidViewModel(application
     val config = generationConfig {
       responseMimeType = "application/json"
       responseSchema = warrantSchema
+      maxOutputTokens = 4096
+      thinkingConfig = thinkingConfig {
+        thinkingLevel = ThinkingLevel.LOW
+      }
     }
 
     Firebase.ai.generativeModel(
@@ -146,7 +180,12 @@ class PresenceViewModel(application: Application) : AndroidViewModel(application
     )
   }
 
-  fun sendMessage(userText: String, photoBitmap: Bitmap? = null, emitVoiceReply: Boolean = false) {
+  fun sendMessage(
+    userText: String,
+    photoBitmap: Bitmap? = null,
+    emitVoiceReply: Boolean = false,
+    overrideSearchGrounding: Boolean? = null
+  ) {
     if (userText.isBlank() && photoBitmap == null) return
 
     val promptText = if (userText.isBlank()) {
@@ -154,6 +193,7 @@ class PresenceViewModel(application: Application) : AndroidViewModel(application
     } else {
       userText.trim()
     }
+    val useSearch = overrideSearchGrounding ?: _searchGroundingEnabled.value
 
     val activeMode = _modelMode.value
     val userDisplayText = if (photoBitmap != null && activeMode == BriefingModelMode.GROK) {
@@ -198,10 +238,13 @@ class PresenceViewModel(application: Application) : AndroidViewModel(application
           (if (msg.role == "user") "user" else "assistant") to msg.text.take(600)
         }
 
-        val groundingRule = if (activeMode == BriefingModelMode.GROK) {
-          "- Be transparent about uncertainty and do not fabricate citations, links, or survey numbers."
-        } else {
-          "- Use Google Search grounding and attribute viewpoints clearly to their retrieved sources early in your response."
+        val groundingRule = when {
+          activeMode == BriefingModelMode.GROK ->
+            "- Be transparent about uncertainty and do not fabricate citations, links, or survey numbers."
+          useSearch ->
+            "- Use Google Search grounding and attribute viewpoints clearly to their retrieved sources early in your response."
+          else ->
+            "- Search grounding is OFF for fast, low-cost drafting. Be transparent about uncertainty and do not fabricate citations, links, or survey numbers."
         }
 
         val systemDirective = """
@@ -254,6 +297,7 @@ class PresenceViewModel(application: Application) : AndroidViewModel(application
               systemDirective = systemDirective,
               promptText = promptText,
               photoBitmap = photoBitmap,
+              useSearch = useSearch,
               accumulatedText = accumulatedText,
               groundingSources = groundingSources,
               searchQueries = searchQueries
@@ -267,7 +311,8 @@ class PresenceViewModel(application: Application) : AndroidViewModel(application
                   text = finalResponse,
                   sources = groundingSources.values.toList(),
                   searchQueries = searchQueries.toList(),
-                  provider = "presence"
+                  provider = "presence",
+                  isFastMode = !useSearch
                 )
               )
               _chatHistory.value = updated
@@ -300,6 +345,7 @@ class PresenceViewModel(application: Application) : AndroidViewModel(application
                 systemDirective = systemDirective,
                 promptText = promptText,
                 photoBitmap = photoBitmap,
+                useSearch = useSearch,
                 accumulatedText = accumulatedText,
                 groundingSources = groundingSources,
                 searchQueries = searchQueries
@@ -313,7 +359,8 @@ class PresenceViewModel(application: Application) : AndroidViewModel(application
                     text = geminiFinal,
                     sources = groundingSources.values.toList(),
                     searchQueries = searchQueries.toList(),
-                    provider = "presence"
+                    provider = "presence",
+                    isFastMode = !useSearch
                   )
                 )
                 _chatHistory.value = updated
@@ -358,10 +405,12 @@ class PresenceViewModel(application: Application) : AndroidViewModel(application
     systemDirective: String,
     promptText: String,
     photoBitmap: Bitmap?,
+    useSearch: Boolean,
     accumulatedText: StringBuilder,
     groundingSources: MutableMap<String, GroundingSource>,
     searchQueries: MutableSet<String>
   ): String {
+    val activeModel = if (useSearch) conversationalModel else fastConversationalModel
     withTimeout(60_000L) {
       val promptContent = content {
         text("$systemDirective\n\nDelegate Inquiry: $promptText")
@@ -370,25 +419,27 @@ class PresenceViewModel(application: Application) : AndroidViewModel(application
         }
       }
 
-      conversationalModel.generateContentStream(promptContent).collect { chunk ->
+      activeModel.generateContentStream(promptContent).collect { chunk ->
         val token = chunk.text.orEmpty()
         accumulatedText.append(token)
 
-        chunk.candidates.firstOrNull()?.groundingMetadata?.let { metadata ->
-          metadata.webSearchQueries.forEach { query ->
-            if (query.isNotBlank()) searchQueries.add(query)
-          }
-          metadata.groundingChunks.forEach { groundingChunk ->
-            val web = groundingChunk.web
-            val uri = web?.uri
-            if (!uri.isNullOrBlank()) {
-              val domain = web.domain.orEmpty()
-              val title = web.title.orEmpty()
-              groundingSources[uri] = GroundingSource(
-                title = title.ifBlank { domain.ifBlank { "Empirical Source" } },
-                uri = uri,
-                domain = domain
-              )
+        if (useSearch) {
+          chunk.candidates.firstOrNull()?.groundingMetadata?.let { metadata ->
+            metadata.webSearchQueries.forEach { query ->
+              if (query.isNotBlank()) searchQueries.add(query)
+            }
+            metadata.groundingChunks.forEach { groundingChunk ->
+              val web = groundingChunk.web
+              val uri = web?.uri
+              if (!uri.isNullOrBlank()) {
+                val domain = web.domain.orEmpty()
+                val title = web.title.orEmpty()
+                groundingSources[uri] = GroundingSource(
+                  title = title.ifBlank { domain.ifBlank { "Empirical Source" } },
+                  uri = uri,
+                  domain = domain
+                )
+              }
             }
           }
         }
@@ -401,13 +452,15 @@ class PresenceViewModel(application: Application) : AndroidViewModel(application
 
   fun generateExecutiveBriefing() {
     sendMessage(
-      userText = "Prepare a balanced Executive Convention Briefing examining a suggested tax raise capped at 10% (never above) and 10+ civic means across Governance, Fiscal Policy, Ecology, and Empirical Ethics. Attribute real-world perspectives to sources, highlight key trade-offs, and conclude with 2 open questions for the Forum."
+      userText = "Prepare a balanced Executive Convention Briefing examining a suggested tax raise capped at 10% (never above) and 10+ civic means across Governance, Fiscal Policy, Ecology, and Empirical Ethics. Attribute real-world perspectives to sources, highlight key trade-offs, and conclude with 2 open questions for the Forum.",
+      overrideSearchGrounding = true
     )
   }
 
   fun generateGlobalPerspectivesBriefing() {
     sendMessage(
-      userText = "Summarize how global public opinion, economists, and international policy observers view a presidential campaign platform centered on a suggested tax raise capped at 10% (never above) and open global consultation. Attribute each viewpoint clearly to retrieved sources, include both arguments in favor and major criticisms/trade-offs, and avoid rankings or endorsements."
+      userText = "Summarize how global public opinion, economists, and international policy observers view a presidential campaign platform centered on a suggested tax raise capped at 10% (never above) and open global consultation. Attribute each viewpoint clearly to retrieved sources, include both arguments in favor and major criticisms/trade-offs, and avoid rankings or endorsements.",
+      overrideSearchGrounding = true
     )
   }
 

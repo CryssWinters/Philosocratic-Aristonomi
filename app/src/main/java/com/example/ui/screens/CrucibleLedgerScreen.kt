@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.GameRun
+import com.example.ui.components.CrucibleForgePane
 import com.example.ui.components.CrucibleLedgerSection
 import com.example.ui.theme.AlabasterWhite
 import com.example.ui.theme.AmberGold
@@ -74,6 +75,7 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.SurplusGreen
 import com.example.ui.theme.WarningAmber
 import com.example.viewmodel.CodexViewModel
+import com.example.viewmodel.CrucibleForgeViewModel
 import com.example.viewmodel.CrucibleLedgerEntry
 import com.example.viewmodel.FaundeskLogEntry
 import com.example.viewmodel.FaundeskLogViewModel
@@ -85,6 +87,7 @@ import java.util.Locale
 
 @Composable
 fun CrucibleLedgerScreen(
+  forgeViewModel: CrucibleForgeViewModel,
   faundeskViewModel: FaundeskLogViewModel,
   codexViewModel: CodexViewModel,
   sessionLedger: List<CrucibleLedgerEntry>,
@@ -95,7 +98,7 @@ fun CrucibleLedgerScreen(
   onOpenCrucibleForging: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
-  // 0: Crucible Ledger + Faundesk Log (Crucible above), 1: Codex
+  // 0: Forge (Living Archive of 1,680 shards), 1: Runs & Faundesk, 2: Codex
   var sectionTab by rememberSaveable { mutableIntStateOf(0) }
 
   Column(
@@ -114,7 +117,7 @@ fun CrucibleLedgerScreen(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically
     ) {
-      val tabs = listOf("Crucible & Faundesk", "Codex")
+      val tabs = listOf("Forge", "Runs & Faundesk", "Codex")
       tabs.forEachIndexed { idx, title ->
         val active = sectionTab == idx
         Surface(
@@ -139,7 +142,22 @@ fun CrucibleLedgerScreen(
     }
 
     when (sectionTab) {
-      0 -> FaundeskLogPane(
+      0 -> CrucibleForgePane(
+        viewModel = forgeViewModel,
+        onLogScarToFaundesk = { scar ->
+          faundeskViewModel.addEntry(
+            ticketRef = scar.scarCode,
+            title = "${scar.alloyName} [${scar.verdict.label}]",
+            notes = "${scar.tempBeforeC}°C → ${scar.tempAfterC}°C · ${scar.inscription}",
+            status = FaundeskStatus.OPEN,
+            priority = if (scar.verdict.name == "FRACTURED") FaundeskPriority.HIGH else FaundeskPriority.NORMAL
+          )
+          sectionTab = 1
+        },
+        modifier = Modifier.weight(1f)
+      )
+
+      1 -> FaundeskLogPane(
         viewModel = faundeskViewModel,
         topHeaderContent = {
           CrucibleLedgerSection(
@@ -154,7 +172,7 @@ fun CrucibleLedgerScreen(
         modifier = Modifier.weight(1f)
       )
 
-      1 -> Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+      2 -> Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
         CodexScreen(
           viewModel = codexViewModel,
           isSignedIn = isSignedIn

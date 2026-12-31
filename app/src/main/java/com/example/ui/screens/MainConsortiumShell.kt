@@ -67,6 +67,7 @@ import com.example.ui.theme.OnAmberGold
 import com.example.ui.theme.OutlineBorder
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.viewmodel.CodexViewModel
+import com.example.viewmodel.CrucibleForgeViewModel
 import com.example.viewmodel.DiscussionViewModel
 import com.example.viewmodel.ElForumViewModel
 import com.example.viewmodel.FaundeskLogViewModel
@@ -81,6 +82,7 @@ fun MainConsortiumShell(
   codexViewModel: CodexViewModel,
   elForumViewModel: ElForumViewModel,
   faundeskLogViewModel: FaundeskLogViewModel,
+  crucibleForgeViewModel: CrucibleForgeViewModel,
   isSignedIn: Boolean,
   onRequestSignIn: () -> Unit,
   onSignOut: () -> Unit,
@@ -255,6 +257,7 @@ fun MainConsortiumShell(
             codexViewModel = codexViewModel,
             elForumViewModel = elForumViewModel,
             faundeskLogViewModel = faundeskLogViewModel,
+            crucibleForgeViewModel = crucibleForgeViewModel,
             isSignedIn = isSignedIn,
             onRequestSignIn = onRequestSignIn,
             onNavigateTab = { selectedTab = it },
@@ -415,6 +418,7 @@ fun MainConsortiumShell(
             codexViewModel = codexViewModel,
             elForumViewModel = elForumViewModel,
             faundeskLogViewModel = faundeskLogViewModel,
+            crucibleForgeViewModel = crucibleForgeViewModel,
             isSignedIn = isSignedIn,
             onRequestSignIn = onRequestSignIn,
             onNavigateTab = { selectedTab = it },
@@ -446,6 +450,7 @@ private fun ShellContent(
   codexViewModel: CodexViewModel,
   elForumViewModel: ElForumViewModel,
   faundeskLogViewModel: FaundeskLogViewModel,
+  crucibleForgeViewModel: CrucibleForgeViewModel,
   isSignedIn: Boolean,
   onRequestSignIn: () -> Unit,
   onNavigateTab: (Int) -> Unit,
@@ -563,6 +568,7 @@ private fun ShellContent(
       }
     )
     4 -> CrucibleLedgerScreen(
+      forgeViewModel = crucibleForgeViewModel,
       faundeskViewModel = faundeskLogViewModel,
       codexViewModel = codexViewModel,
       sessionLedger = sessionLedger,

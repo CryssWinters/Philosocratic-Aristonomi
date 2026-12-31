@@ -38,7 +38,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Public
@@ -77,6 +79,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.data.repository.CodexRepository
+import com.example.ui.components.DelegateTemplatesBottomSheet
+import com.example.ui.components.QuickResponsePillsRow
 import com.example.ui.components.SpinningGCanvas
 import com.example.ui.components.VoicePresenceModal
 import com.example.ui.theme.AetherViolet
@@ -114,6 +118,7 @@ fun PresenceScreen(
   val activeWarrants by viewModel.activeWarrants.collectAsState()
   val draftWarrant by viewModel.draftWarrant.collectAsState()
   val modelMode by viewModel.modelMode.collectAsState()
+  val searchGroundingEnabled by viewModel.searchGroundingEnabled.collectAsState()
   val grokConfigured = viewModel.grokConfigured
   val publishStatus by viewModel.publishStatus.collectAsState()
   val latestVoiceReplyEvent by viewModel.latestVoiceReplyEvent.collectAsState()
@@ -121,6 +126,7 @@ fun PresenceScreen(
   var inputText by remember { mutableStateOf("") }
   var attachedBitmap by remember { mutableStateOf<Bitmap?>(null) }
   var showVoiceModal by remember { mutableStateOf(false) }
+  var showTemplatesSheet by remember { mutableStateOf(false) }
   var micDeniedNotice by remember { mutableStateOf(false) }
   var showPublishDialog by remember { mutableStateOf(false) }
   var selectedPublishSector by remember { mutableStateOf(CodexRepository.CONVENTION_SECTORS.first()) }
@@ -193,15 +199,22 @@ fun PresenceScreen(
           )
           val activeCount = activeWarrants.count { it.isActive }
           val modeSummary = when (modelMode) {
-            BriefingModelMode.GEMINI -> "Gemini · Grounded"
-            BriefingModelMode.GROK -> if (grokConfigured) "xAI Grok Ready" else "xAI Grok · Key Needed"
-            BriefingModelMode.BOTH -> "Dual · Gemini + Grok"
+            BriefingModelMode.GEMINI ->
+              if (searchGroundingEnabled) "Gemini · Search Grounded" else "Flash-Lite · Fast (No Search)"
+            BriefingModelMode.GROK ->
+              if (grokConfigured) "xAI Grok Ready" else "xAI Grok · Key Needed"
+            BriefingModelMode.BOTH ->
+              if (searchGroundingEnabled) "Dual · Search + Grok" else "Dual · Fast + Grok"
           }
           Text(
             text = "$activeCount Active Warrants · $modeSummary",
             fontFamily = JetBrainsMonoFontFamily,
             fontSize = 11.sp,
-            color = if (modelMode == BriefingModelMode.GROK) AetherViolet else MutedSlate
+            color = when {
+              modelMode == BriefingModelMode.GROK -> AetherViolet
+              !searchGroundingEnabled && modelMode != BriefingModelMode.GROK -> SurplusGreen
+              else -> MutedSlate
+            }
           )
         }
 
@@ -213,10 +226,11 @@ fun PresenceScreen(
         }
       }
 
-      // AI Model Selector: Presence (Gemini) | Grok (xAI) | Both
+      // AI Model Selector: Presence (Gemini) | Grok (xAI) | Both + Search/Fast Toggle
       Row(
         modifier = Modifier
           .fillMaxWidth()
+          .horizontalScroll(rememberScrollState())
           .padding(bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -261,6 +275,38 @@ fun PresenceScreen(
             )
           }
         }
+
+        if (modelMode != BriefingModelMode.GROK) {
+          val groundingAccent = if (searchGroundingEnabled) EmpiricalCyan else SurplusGreen
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = groundingAccent.copy(alpha = 0.14f),
+            border = androidx.compose.foundation.BorderStroke(1.dp, groundingAccent.copy(alpha = 0.7f)),
+            onClick = { viewModel.toggleSearchGrounding() },
+            modifier = Modifier
+              .minimumInteractiveComponentSize()
+              .testTag("toggle_search_grounding")
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+              Icon(
+                imageVector = if (searchGroundingEnabled) Icons.Default.Public else Icons.Default.Bolt,
+                contentDescription = if (searchGroundingEnabled) "Search grounding on. Tap for low-cost Fast mode." else "Fast low-cost mode on. Tap to enable Search grounding.",
+                tint = groundingAccent,
+                modifier = Modifier.size(12.dp)
+              )
+              Spacer(modifier = Modifier.width(4.dp))
+              Text(
+                text = if (searchGroundingEnabled) "Search" else "Fast",
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 11.sp,
+                color = groundingAccent
+              )
+            }
+          }
+        }
       }
 
       if ((modelMode == BriefingModelMode.GROK || modelMode == BriefingModelMode.BOTH) && !grokConfigured) {
@@ -293,20 +339,52 @@ fun PresenceScreen(
         }
       }
 
-      // Quick Prompt Pills (Horizontal Scroll)
+      // Quick Prompt Pills + Delegate Templates (Horizontal Scroll)
       Row(
         modifier = Modifier
           .fillMaxWidth()
           .horizontalScroll(rememberScrollState())
           .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
       ) {
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = AmberGold.copy(alpha = 0.18f),
+          border = androidx.compose.foundation.BorderStroke(1.dp, AmberGold),
+          onClick = { showTemplatesSheet = true },
+          modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag("open_templates_chip")
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+          ) {
+            Icon(
+              imageVector = Icons.Default.LibraryBooks,
+              contentDescription = "Open delegate prompt templates",
+              tint = AmberGold,
+              modifier = Modifier.size(13.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+              text = "Templates",
+              fontFamily = JetBrainsMonoFontFamily,
+              fontSize = 11.sp,
+              color = AmberGold
+            )
+          }
+        }
+
         Surface(
           shape = RoundedCornerShape(16.dp),
           color = SmokedObsidian,
           border = androidx.compose.foundation.BorderStroke(1.dp, EmpiricalCyan.copy(alpha = 0.7f)),
           onClick = { viewModel.generateGlobalPerspectivesBriefing() },
-          modifier = Modifier.testTag("global_opinion_chip")
+          modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag("global_opinion_chip")
         ) {
           Text(
             text = "Global Opinion",
@@ -498,6 +576,31 @@ fun PresenceScreen(
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                       )
                     }
+                  } else if (!isUser && msg.isFastMode) {
+                    Surface(
+                      shape = RoundedCornerShape(6.dp),
+                      color = SmokedObsidian,
+                      border = androidx.compose.foundation.BorderStroke(1.dp, SurplusGreen.copy(alpha = 0.45f))
+                    ) {
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                      ) {
+                        Icon(
+                          imageVector = Icons.Default.Bolt,
+                          contentDescription = "Fast low-cost mode without Search grounding",
+                          tint = SurplusGreen,
+                          modifier = Modifier.size(11.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                          text = "FAST · LITE",
+                          fontFamily = JetBrainsMonoFontFamily,
+                          fontSize = 9.sp,
+                          color = SurplusGreen
+                        )
+                      }
+                    }
                   } else if (!isUser && (msg.sources.isNotEmpty() || msg.searchQueries.isNotEmpty())) {
                     Surface(
                       shape = RoundedCornerShape(6.dp),
@@ -637,9 +740,13 @@ fun PresenceScreen(
               Spacer(modifier = Modifier.width(10.dp))
               Text(
                 text = when (modelMode) {
-                  BriefingModelMode.GEMINI -> "Consulting Empirical Codex & Search Grounding..."
+                  BriefingModelMode.GEMINI ->
+                    if (searchGroundingEnabled) "Consulting Empirical Codex & Search Grounding..."
+                    else "Drafting in Fast mode (Flash-Lite)..."
                   BriefingModelMode.GROK -> "Querying xAI Grok (grok-4.7)..."
-                  BriefingModelMode.BOTH -> "Consulting Gemini Grounding & xAI Grok..."
+                  BriefingModelMode.BOTH ->
+                    if (searchGroundingEnabled) "Consulting Gemini Grounding & xAI Grok..."
+                    else "Consulting Fast Flash-Lite & xAI Grok..."
                 },
                 fontFamily = SpaceGroteskFontFamily,
                 fontSize = 12.sp,
@@ -728,11 +835,26 @@ fun PresenceScreen(
         }
       }
 
+      // One-Tap Quick Response Pills above Composer
+      val isBusy = uiState is PresenceUiState.Connecting || uiState is PresenceUiState.Streaming
+      if (chatHistory.any { it.role == "presence" }) {
+        QuickResponsePillsRow(
+          enabled = !isBusy,
+          onPillClick = { pill ->
+            viewModel.sendMessage(
+              userText = pill.prompt,
+              overrideSearchGrounding = pill.needsSearch
+            )
+          },
+          modifier = Modifier.padding(top = 2.dp)
+        )
+      }
+
       // Input Bar
       Row(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(vertical = 8.dp),
+          .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
       ) {
         IconButton(
@@ -841,6 +963,25 @@ fun PresenceScreen(
           )
         }
       }
+    }
+
+    // Delegate Prompt Templates Sheet
+    if (showTemplatesSheet) {
+      DelegateTemplatesBottomSheet(
+        onDismiss = { showTemplatesSheet = false },
+        onInsert = { template ->
+          inputText = template.promptBody
+          viewModel.setSearchGroundingEnabled(template.needsSearch)
+          showTemplatesSheet = false
+        },
+        onSend = { template ->
+          showTemplatesSheet = false
+          viewModel.sendMessage(
+            userText = template.promptBody,
+            overrideSearchGrounding = template.needsSearch
+          )
+        }
+      )
     }
 
     // Voice Presence Modal
