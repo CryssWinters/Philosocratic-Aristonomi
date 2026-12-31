@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -96,6 +99,172 @@ import com.example.viewmodel.CrucibleForgeViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private data class ConquestSupportTier(
+  val name: String,
+  val amountLabel: String,
+  val description: String,
+  val accent: Color
+)
+
+private val conquestSupportTiers = listOf(
+  ConquestSupportTier(
+    name = "First Spark",
+    amountLabel = "\$1",
+    description = "A little kindness still counts.",
+    accent = EmpiricalCyan
+  ),
+  ConquestSupportTier(
+    name = "Scrip of Coffee",
+    amountLabel = "\$5",
+    description = "A small kindness for another cycle.",
+    accent = AmberGold
+  ),
+  ConquestSupportTier(
+    name = "Spare Spark Plug",
+    amountLabel = "\$10",
+    description = "Keeps the workshop turning.",
+    accent = EmpiricalCyan
+  ),
+  ConquestSupportTier(
+    name = "Dopamine Reserve",
+    amountLabel = "\$20",
+    description = "Helps fund brighter public work.",
+    accent = SurplusGreen
+  )
+)
+
+@Composable
+private fun ConquestSupportCard(modifier: Modifier = Modifier) {
+  val context = LocalContext.current
+  var selectedTier by remember { mutableStateOf<ConquestSupportTier?>(null) }
+  var chimeSignCopied by remember { mutableStateOf(false) }
+
+  Card(
+    shape = RoundedCornerShape(12.dp),
+    colors = CardDefaults.cardColors(containerColor = BasaltSurface),
+    border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.42f)),
+    modifier = modifier
+      .fillMaxWidth()
+      .testTag("conquest_support_card")
+  ) {
+    Column(
+      modifier = Modifier.padding(12.dp),
+      verticalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+      Text(
+        text = "CONQUEST · SUPPORT THE CAUSE",
+        fontFamily = CinzelFontFamily,
+        fontSize = 11.sp,
+        letterSpacing = 1.1.sp,
+        color = AmberGold
+      )
+      Text(
+        text = "The Crucible remains free. Choose a kindness; support never gates cards, forging, or the Ledger.",
+        fontFamily = SpaceGroteskFontFamily,
+        fontSize = 12.sp,
+        color = AlabasterWhite
+      )
+
+      conquestSupportTiers.forEach { tier ->
+        val selected = selectedTier == tier
+        Surface(
+          onClick = { selectedTier = tier },
+          shape = RoundedCornerShape(9.dp),
+          color = if (selected) tier.accent.copy(alpha = 0.16f) else SmokedObsidian,
+          border = BorderStroke(
+            1.dp,
+            if (selected) tier.accent else OutlineBorder
+          ),
+          modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .testTag("conquest_support_${tier.amountLabel}")
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = tier.name,
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = AlabasterWhite
+              )
+              Text(
+                text = tier.description,
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 9.sp,
+                color = MutedSlate
+              )
+            }
+            Text(
+              text = tier.amountLabel,
+              fontFamily = CinzelFontFamily,
+              fontWeight = FontWeight.Bold,
+              fontSize = 13.sp,
+              color = tier.accent
+            )
+          }
+        }
+      }
+
+      selectedTier?.let { tier ->
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .background(SmokedObsidian, RoundedCornerShape(7.dp))
+            .padding(9.dp),
+          verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+          Text(
+            text = "${tier.amountLabel} selected · ChimeSign: \$Omnisteer",
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = 10.sp,
+            color = tier.accent
+          )
+          Text(
+            text = "Open Chime and use Pay Anyone to send your chosen amount. This app does not verify payments.",
+            fontFamily = SpaceGroteskFontFamily,
+            fontSize = 10.sp,
+            color = MutedSlate
+          )
+          Surface(
+            onClick = {
+              val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+              clipboard.setPrimaryClip(ClipData.newPlainText("ChimeSign", "\$Omnisteer"))
+              chimeSignCopied = true
+            },
+            shape = RoundedCornerShape(7.dp),
+            color = tier.accent.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, tier.accent.copy(alpha = 0.55f)),
+            modifier = Modifier
+              .minimumInteractiveComponentSize()
+              .testTag("copy_conquest_chime_sign")
+          ) {
+            Text(
+              text = if (chimeSignCopied) "Copied ChimeSign" else "Copy ChimeSign",
+              fontFamily = JetBrainsMonoFontFamily,
+              fontSize = 10.sp,
+              color = tier.accent,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+            )
+          }
+        }
+      }
+
+      Text(
+        text = "Optional support. No tax-deductibility is promised.",
+        fontFamily = JetBrainsMonoFontFamily,
+        fontSize = 9.sp,
+        color = DimSlate
+      )
+    }
+  }
+}
 
 @Composable
 fun CrucibleForgePane(
@@ -280,6 +449,11 @@ fun CrucibleForgePane(
         onOpenFomercial = { showFomercial = true },
         onDismissHatchEvent = { viewModel.clearLastHatchEvent() }
       )
+    }
+
+    // 1c. Optional Conquest support panel; core Forge remains unrestricted.
+    item {
+      ConquestSupportCard()
     }
 
     // 2. Last Strike Toast Banner (Irreversible confirmation)
