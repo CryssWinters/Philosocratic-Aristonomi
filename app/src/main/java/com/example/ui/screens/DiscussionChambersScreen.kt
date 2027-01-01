@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.ConventionDispatch
 import com.example.data.repository.CodexRepository
+import com.example.ui.components.PolicyMeansConvoHub
 import com.example.ui.theme.AetherViolet
 import com.example.ui.theme.AlabasterWhite
 import com.example.ui.theme.AmberGold
@@ -111,24 +112,23 @@ fun DiscussionChambersScreen(
   var linkNotice by remember { mutableStateOf<String?>(null) }
 
   if (!isSignedIn) {
-    Box(
+    Column(
       modifier = Modifier
         .fillMaxSize()
         .background(ObsidianVoid)
-        .padding(24.dp)
+        .verticalScroll(rememberScrollState())
+        .padding(horizontal = 16.dp, vertical = 20.dp)
         .testTag("discussion_chambers_signed_out"),
-      contentAlignment = Alignment.Center
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-      Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-      ) {
-        CloudSignInCard(
-          title = "CONCERTATED FORUM",
-          description = "Sign in with Google to post and reply across sectors.",
-          onAuthSuccess = {}
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      CloudSignInCard(
+        title = "CONCERTATED FORUM",
+        description = "Sign in with Google to post and reply across sectors.",
+        onAuthSuccess = {}
+      )
+      PolicyMeansConvoHub(onDiscussTopic = null)
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           TextButton(
             onClick = {
               copyForumLink(context, FORUM_DEEP_LINK)
@@ -165,14 +165,13 @@ fun DiscussionChambersScreen(
             Text("Share Forum", color = AmberGold, fontSize = 12.sp)
           }
         }
-        if (linkNotice != null) {
-          Text(
-            text = linkNotice!!,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontSize = 11.sp,
-            color = EmpiricalCyan
-          )
-        }
+      if (linkNotice != null) {
+        Text(
+          text = linkNotice!!,
+          fontFamily = JetBrainsMonoFontFamily,
+          fontSize = 11.sp,
+          color = EmpiricalCyan
+        )
       }
     }
     return
@@ -293,6 +292,17 @@ fun DiscussionChambersScreen(
           }
         }
       }
+
+      // Compact 10+ Means & Global Opinion topic strip inside the underlying Forum
+      PolicyMeansConvoHub(
+        onDiscussTopic = { item ->
+          isProposalMode = item.id == "mean_01"
+          composeTitle = "${item.numberLabel}. ${item.title}"
+          composeBody = "${item.summary}\n\n${item.globalQuestion}"
+          showComposeSheet = true
+        },
+        modifier = Modifier.padding(bottom = 6.dp)
+      )
 
       // Sector Filter Chips
       Row(

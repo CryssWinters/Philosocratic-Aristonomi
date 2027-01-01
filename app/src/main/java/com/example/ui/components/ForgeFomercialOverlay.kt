@@ -126,9 +126,9 @@ private val FOMERCIAL_BEATS = listOf(
   ),
   FomercialBeat(
     tag = "CUT 05 · CRUCIBLE",
-    speaker = "THE LEDGER",
+    speaker = "THE CRUCIBLE",
     dialogue = "\"NO UNDO. ONLY STEEL.\"",
-    headline = "AFFECT WARRANT\nCRUCIBLE LEDGER",
+    headline = "AFFECT WARRANT\nTHE CRUCIBLE",
     subline = "Strike the anvil. Burn the scar. Begin.",
     accent = AmberGold,
     secondary = SurplusGreen,

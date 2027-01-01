@@ -22,14 +22,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -40,6 +46,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -56,9 +63,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.model.GameRun
+import com.example.ui.components.CrucibleFitAllDashboard
 import com.example.ui.components.CrucibleForgePane
-import com.example.ui.components.CrucibleLedgerSection
+import com.example.ui.components.CrucibleIntroScene
 import com.example.ui.theme.AlabasterWhite
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.BasaltSurface
@@ -76,7 +83,6 @@ import com.example.ui.theme.SurplusGreen
 import com.example.ui.theme.WarningAmber
 import com.example.viewmodel.CodexViewModel
 import com.example.viewmodel.CrucibleForgeViewModel
-import com.example.viewmodel.CrucibleLedgerEntry
 import com.example.viewmodel.FaundeskLogEntry
 import com.example.viewmodel.FaundeskLogViewModel
 import com.example.viewmodel.FaundeskPriority
@@ -90,16 +96,33 @@ fun CrucibleLedgerScreen(
   forgeViewModel: CrucibleForgeViewModel,
   faundeskViewModel: FaundeskLogViewModel,
   codexViewModel: CodexViewModel,
-  sessionLedger: List<CrucibleLedgerEntry>,
-  pastGameRuns: List<GameRun>,
   isSignedIn: Boolean,
-  onRequestSignIn: () -> Unit,
-  onBroadcastRun: (GameRun) -> Unit,
+  initialTab: Int = 0,
   onOpenCrucibleForging: () -> Unit = {},
+  onClose: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
-  // 0: Forge (Living Archive of 1,961 cards), 1: Runs & Faundesk, 2: Codex
-  var sectionTab by rememberSaveable { mutableIntStateOf(0) }
+  BackHandler(onBack = onClose)
+
+  // 0: Forge, 1: Faundesk Log, 2: Codex — all contained inside the single CL overlay
+  var sectionTab by rememberSaveable { mutableIntStateOf(initialTab) }
+  // True = Fit All compact dashboard; False = Fullscreen scrollable Forge / Log / Codex
+  var fitAllMode by rememberSaveable { mutableStateOf(initialTab == 0) }
+  val logEntries by faundeskViewModel.entries.collectAsState()
+  val hasSeenIntroScene by forgeViewModel.hasSeenIntroScene.collectAsState()
+
+  LaunchedEffect(initialTab) {
+    sectionTab = initialTab
+    if (initialTab != 0) fitAllMode = false
+  }
+
+  if (!hasSeenIntroScene && sectionTab == 0) {
+    CrucibleIntroScene(
+      onBegin = { forgeViewModel.markIntroSceneSeen() },
+      modifier = modifier.fillMaxSize()
+    )
+    return
+  }
 
   Column(
     modifier = modifier
@@ -107,42 +130,108 @@ fun CrucibleLedgerScreen(
       .background(ObsidianVoid)
       .testTag("crucible_ledger_screen")
   ) {
-    // Sub-directory switcher inside bottom Ledger tab
+    // Single top chrome inside CL: Forge | Log | Codex + Web Forge + Fit All/Fullscreen toggle + Close
     Row(
       modifier = Modifier
         .fillMaxWidth()
         .background(BasaltSurface)
-        .horizontalScroll(rememberScrollState())
-        .padding(horizontal = 14.dp, vertical = 8.dp),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+        .padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically
     ) {
-      val tabs = listOf("Forge", "Runs & Faundesk", "Codex")
-      tabs.forEachIndexed { idx, title ->
-        val active = sectionTab == idx
-        Surface(
-          onClick = { sectionTab = idx },
-          shape = RoundedCornerShape(10.dp),
-          color = if (active) AmberGold.copy(alpha = 0.18f) else SmokedObsidian,
-          border = BorderStroke(1.dp, if (active) AmberGold else OutlineBorder),
-          modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .testTag("ledger_subtab_$idx")
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        listOf(0 to "Forge", 1 to "Log", 2 to "Codex").forEach { (idx, title) ->
+          val active = sectionTab == idx && !(idx == 0 && fitAllMode)
+          Surface(
+            onClick = {
+              sectionTab = idx
+              if (idx == 0) fitAllMode = false
+            },
+            shape = RoundedCornerShape(8.dp),
+            color = if (active) AmberGold.copy(alpha = 0.18f) else SmokedObsidian,
+            border = BorderStroke(1.dp, if (active) AmberGold else OutlineBorder),
+            modifier = Modifier
+              .minimumInteractiveComponentSize()
+              .testTag("cl_tab_${title.lowercase(Locale.ROOT)}")
+          ) {
+            Text(
+              text = title,
+              fontFamily = SpaceGroteskFontFamily,
+              fontSize = 11.sp,
+              fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+              color = if (active) AmberGold else MutedSlate,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+          }
+        }
+      }
+
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(
+          onClick = {
+            if (sectionTab != 0) {
+              sectionTab = 0
+              fitAllMode = true
+            } else {
+              fitAllMode = !fitAllMode
+            }
+          },
+          modifier = Modifier.testTag("cl_toggle_fit_all")
         ) {
-          Text(
-            text = title,
-            fontFamily = SpaceGroteskFontFamily,
-            fontSize = 12.sp,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (active) AmberGold else MutedSlate,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+          Icon(
+            imageVector = if (fitAllMode && sectionTab == 0) Icons.Default.OpenInFull else Icons.Default.GridView,
+            contentDescription = if (fitAllMode && sectionTab == 0) "Switch to fullscreen view" else "Switch to fit all view",
+            tint = if (fitAllMode && sectionTab == 0) AmberGold else MutedSlate,
+            modifier = Modifier.size(18.dp)
+          )
+        }
+        IconButton(
+          onClick = onOpenCrucibleForging,
+          modifier = Modifier.testTag("cl_open_web_forging")
+        ) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+            contentDescription = "Open web forging tool",
+            tint = EmpiricalCyan,
+            modifier = Modifier.size(17.dp)
+          )
+        }
+        IconButton(
+          onClick = onClose,
+          modifier = Modifier.testTag("cl_close_button")
+        ) {
+          Icon(
+            imageVector = Icons.Default.Close,
+            contentDescription = "Close Crucible Ledger",
+            tint = AlabasterWhite,
+            modifier = Modifier.size(19.dp)
           )
         }
       }
     }
+    HorizontalDivider(color = OutlineBorder, thickness = 1.dp)
 
-    when (sectionTab) {
-      0 -> CrucibleForgePane(
+    when {
+      sectionTab == 0 && fitAllMode -> CrucibleFitAllDashboard(
+        forgeViewModel = forgeViewModel,
+        logEntryCount = logEntries.size,
+        onExpandFullForge = { fitAllMode = false },
+        onOpenLog = {
+          sectionTab = 1
+          fitAllMode = false
+        },
+        onOpenCodex = {
+          sectionTab = 2
+          fitAllMode = false
+        },
+        onOpenWebForging = onOpenCrucibleForging,
+        modifier = Modifier.weight(1f)
+      )
+
+      sectionTab == 0 -> CrucibleForgePane(
         viewModel = forgeViewModel,
         onLogScarToFaundesk = { scar ->
           faundeskViewModel.addEntry(
@@ -153,26 +242,17 @@ fun CrucibleLedgerScreen(
             priority = if (scar.verdict.name == "FRACTURED") FaundeskPriority.HIGH else FaundeskPriority.NORMAL
           )
           sectionTab = 1
+          fitAllMode = false
         },
         modifier = Modifier.weight(1f)
       )
 
-      1 -> FaundeskLogPane(
+      sectionTab == 1 -> FaundeskLogPane(
         viewModel = faundeskViewModel,
-        topHeaderContent = {
-          CrucibleLedgerSection(
-            sessionEntries = sessionLedger,
-            pastRuns = pastGameRuns,
-            isSignedIn = isSignedIn,
-            onRequestSignIn = onRequestSignIn,
-            onBroadcastRun = onBroadcastRun,
-            onOpenCrucibleForging = onOpenCrucibleForging
-          )
-        },
         modifier = Modifier.weight(1f)
       )
 
-      2 -> Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+      else -> Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
         CodexScreen(
           viewModel = codexViewModel,
           isSignedIn = isSignedIn
@@ -268,7 +348,7 @@ private fun FaundeskLogPane(
                 onClick = {
                   val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, "Crucible Ledger — Faundesk Log")
+                    putExtra(Intent.EXTRA_SUBJECT, "Crucible — Faundesk Log")
                     putExtra(Intent.EXTRA_TEXT, viewModel.buildExportSummary())
                   }
                   context.startActivity(Intent.createChooser(send, "Share Faundesk Log"))

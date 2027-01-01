@@ -23,7 +23,6 @@ import com.example.viewmodel.CrucibleForgeViewModel
 import com.example.viewmodel.DiscussionViewModel
 import com.example.viewmodel.ElForumViewModel
 import com.example.viewmodel.FaundeskLogViewModel
-import com.example.viewmodel.GameViewModel
 import com.example.viewmodel.PresenceViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -34,7 +33,6 @@ class MainActivity : ComponentActivity() {
 
   private val presenceViewModel: PresenceViewModel by viewModels()
   private val discussionViewModel: DiscussionViewModel by viewModels()
-  private val gameViewModel: GameViewModel by viewModels()
   private val codexViewModel: CodexViewModel by viewModels()
   private val elForumViewModel: ElForumViewModel by viewModels()
   private val faundeskLogViewModel: FaundeskLogViewModel by viewModels()
@@ -57,7 +55,6 @@ class MainActivity : ComponentActivity() {
         AppRoot(
           presenceViewModel = presenceViewModel,
           discussionViewModel = discussionViewModel,
-          gameViewModel = gameViewModel,
           codexViewModel = codexViewModel,
           elForumViewModel = elForumViewModel,
           faundeskLogViewModel = faundeskLogViewModel,
@@ -96,7 +93,6 @@ class MainActivity : ComponentActivity() {
 fun AppRoot(
   presenceViewModel: PresenceViewModel,
   discussionViewModel: DiscussionViewModel,
-  gameViewModel: GameViewModel,
   codexViewModel: CodexViewModel,
   elForumViewModel: ElForumViewModel,
   faundeskLogViewModel: FaundeskLogViewModel,
@@ -127,7 +123,6 @@ fun AppRoot(
   MainConsortiumShell(
     presenceViewModel = presenceViewModel,
     discussionViewModel = discussionViewModel,
-    gameViewModel = gameViewModel,
     codexViewModel = codexViewModel,
     elForumViewModel = elForumViewModel,
     faundeskLogViewModel = faundeskLogViewModel,

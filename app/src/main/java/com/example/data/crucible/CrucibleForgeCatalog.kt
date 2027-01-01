@@ -239,7 +239,7 @@ object CrucibleForgeCatalog {
       ForgeVerdict.SINGED ->
         "High heat singed the rim around $sample; expect tighter margins on the next forging."
       ForgeVerdict.FRACTURED ->
-        "The metal cracked along $sample under extreme heat. The scar stays burned in the Ledger."
+        "The metal cracked along $sample under extreme heat. The scar stays burned in the Crucible."
     }
   }
 

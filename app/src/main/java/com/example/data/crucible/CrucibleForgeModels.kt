@@ -235,7 +235,9 @@ data class MythEggState(
   val guessedTier: MythEggTier? = null,
   val exactGuesses: Int = 0,
   val totalGuesses: Int = 0,
-  val oraclePoints: Int = 0
+  val oraclePoints: Int = 0,
+  val hatchlings: List<HatchlingCompanion> = emptyList(),
+  val activeHatchlingId: Int? = null
 )
 
 data class ProjectedMythEgg(
@@ -429,4 +431,161 @@ fun thermalLabelForTemp(tempC: Int): String = when {
   else -> "WHITE CRUCIBLE"
 }
 
+// Oyster of Concentrate & Ritual Room (1st of month, bank up to 3x months for strongest defense)
+const val MAX_SAVED_OYSTERS = 3
+const val TEMPERED_SWEET_SPOT_C = 1120
+
+enum class RitualDefenseTier(
+  val label: String,
+  val oystersCost: Int,
+  val wardCharges: Int,
+  val summary: String,
+  val color: Color
+) {
+  NACRE_VEIL(
+    label = "Nacre Veil",
+    oystersCost = 1,
+    wardCharges = 1,
+    summary = "Blocks next Fracture or 1 missed-day egg decay; nudges heat toward 1120°C.",
+    color = EmpiricalCyan
+  ),
+  TEMPERED_AEGIS(
+    label = "Tempered Aegis",
+    oystersCost = 2,
+    wardCharges = 3,
+    summary = "Blocks 3 Fractures or missed days; cools heat halfway toward 1120°C.",
+    color = AmberGold
+  ),
+  SOVEREIGN_CONCENTRATE(
+    label = "Sovereign Concentrate",
+    oystersCost = 3,
+    wardCharges = 7,
+    summary = "Strongest Def (3x months). 7 ward charges, snaps heat to 1120°C & shields streak.",
+    color = SurplusGreen
+  );
+
+  companion object {
+    fun forCost(oysters: Int): RitualDefenseTier = when {
+      oysters >= 3 -> SOVEREIGN_CONCENTRATE
+      oysters == 2 -> TEMPERED_AEGIS
+      else -> NACRE_VEIL
+    }
+  }
+}
+
+data class RitualLogEntry(
+  val entryNumber: Int,
+  val tier: RitualDefenseTier,
+  val oystersSpent: Int,
+  val dateKey: String,
+  val note: String
+)
+
+data class OysterRitualState(
+  val savedOysters: Int = 0,
+  val savedMonthKeys: List<String> = emptyList(),
+  val lastClaimMonthKey: String? = null,
+  val activeDefenseTier: RitualDefenseTier? = null,
+  val activeWardCharges: Int = 0,
+  val fracturesBlocked: Int = 0,
+  val decayShielded: Int = 0,
+  val ritualLog: List<RitualLogEntry> = emptyList()
+)
+
+fun currentMonthKey(cal: java.util.Calendar = java.util.Calendar.getInstance()): String {
+  val y = cal.get(java.util.Calendar.YEAR)
+  val m = cal.get(java.util.Calendar.MONTH) + 1
+  return String.format(java.util.Locale.US, "%04d-%02d", y, m)
+}
+
+fun isFirstOfMonthToday(cal: java.util.Calendar = java.util.Calendar.getInstance()): Boolean =
+  cal.get(java.util.Calendar.DAY_OF_MONTH) == 1
+
+fun nextFirstOfMonthLabel(cal: java.util.Calendar = java.util.Calendar.getInstance()): String {
+  val next = (cal.clone() as java.util.Calendar).apply {
+    set(java.util.Calendar.DAY_OF_MONTH, 1)
+    add(java.util.Calendar.MONTH, 1)
+  }
+  val monthName = java.text.DateFormatSymbols(java.util.Locale.US)
+    .shortMonths[next.get(java.util.Calendar.MONTH)]
+  return "$monthName 1"
+}
+
+fun formatMonthShort(monthKey: String): String {
+  val parts = monthKey.split("-")
+  if (parts.size != 2) return monthKey
+  val m = (parts[1].toIntOrNull() ?: return monthKey) - 1
+  if (m !in 0..11) return monthKey
+  val short = java.text.DateFormatSymbols(java.util.Locale.US).shortMonths[m]
+  val yr = parts[0].takeLast(2)
+  return "$short '$yr"
+}
+
+fun ritualTierOrFallback(name: String): RitualDefenseTier =
+  RitualDefenseTier.entries.firstOrNull { it.name == name } ?: RitualDefenseTier.NACRE_VEIL
+
+// Original spotted-egg hatchling companions whose progress saves permanently inside Crucible Ledger
+enum class HatchlingStage(val label: String, val minXp: Int) {
+  BABY("Hatchling", 0),
+  FLEDGLING("Fledgling", 30),
+  WARDEN("Warden", 80),
+  APEX("Apex", 150)
+}
+
+data class HatchlingCompanion(
+  val id: Int,
+  val name: String,
+  val species: String,
+  val tier: MythEggTier,
+  val hatchedDateKey: String,
+  val xp: Int = 0,
+  val scarsWitnessed: Int = 0,
+  val eggsClaimedTogether: Int = 0,
+  val ritualsBlessed: Int = 0
+) {
+  val stage: HatchlingStage
+    get() = hatchlingStageForXp(xp)
+}
+
+fun hatchlingStageForXp(xp: Int): HatchlingStage = when {
+  xp >= HatchlingStage.APEX.minXp -> HatchlingStage.APEX
+  xp >= HatchlingStage.WARDEN.minXp -> HatchlingStage.WARDEN
+  xp >= HatchlingStage.FLEDGLING.minXp -> HatchlingStage.FLEDGLING
+  else -> HatchlingStage.BABY
+}
+
+fun hatchlingXpFraction(xp: Int): Float = when (hatchlingStageForXp(xp)) {
+  HatchlingStage.BABY -> (xp.toFloat() / HatchlingStage.FLEDGLING.minXp).coerceIn(0f, 1f)
+  HatchlingStage.FLEDGLING -> ((xp - HatchlingStage.FLEDGLING.minXp).toFloat() /
+    (HatchlingStage.WARDEN.minXp - HatchlingStage.FLEDGLING.minXp)).coerceIn(0f, 1f)
+  HatchlingStage.WARDEN -> ((xp - HatchlingStage.WARDEN.minXp).toFloat() /
+    (HatchlingStage.APEX.minXp - HatchlingStage.WARDEN.minXp)).coerceIn(0f, 1f)
+  HatchlingStage.APEX -> 1f
+}
+
+fun hatchlingForEgg(eggNumber: Int, tier: MythEggTier, dateKey: String): HatchlingCompanion {
+  val names = listOf(
+    "Pip", "Bramble", "Saffron", "Moss", "Sol",
+    "Kestrel", "Flint", "Clover", "Vesper", "Reed"
+  )
+  val species = when (tier) {
+    MythEggTier.SOLAR_MYTHIC -> "Solar Crest Drake"
+    MythEggTier.GILDED_FABLE -> "Gilded Spot Hopper"
+    MythEggTier.EMBER_RELIC -> "Verdant Shell Dino"
+    MythEggTier.ASH_BOUND -> "Cinder Saddle Pip"
+    MythEggTier.CRACKED_HOLLOW -> "Ash Crumb Hatchling"
+  }
+  return HatchlingCompanion(
+    id = eggNumber,
+    name = names[(eggNumber - 1).mod(names.size)],
+    species = species,
+    tier = tier,
+    hatchedDateKey = dateKey
+  )
+}
+
+fun MythEggState.activeHatchling(): HatchlingCompanion? =
+  hatchlings.firstOrNull { it.id == activeHatchlingId } ?: hatchlings.firstOrNull()
+
 val NeutralAsh: Color = MutedSlate
+

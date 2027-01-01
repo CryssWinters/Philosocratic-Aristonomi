@@ -90,6 +90,7 @@ import com.example.data.crucible.calculateCauldronHeatGain
 import com.example.data.crucible.MIN_ANVIL_CARDS
 import com.example.data.crucible.RED_FOX_CARD_ID
 import com.example.data.crucible.TOTAL_FORGE_CARDS
+import com.example.data.crucible.hatchlingForEgg
 import com.example.data.crucible.thermalColorForTemp
 import com.example.data.crucible.thermalLabelForTemp
 import com.example.ui.theme.AlabasterWhite
@@ -108,6 +109,7 @@ import com.example.ui.theme.OutlineBorder
 import com.example.ui.theme.SmokedObsidian
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.SurplusGreen
+import com.example.ui.theme.WarningAmber
 import com.example.viewmodel.CrucibleForgeViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -173,7 +175,7 @@ private fun ConquestSupportCard(modifier: Modifier = Modifier) {
         color = AmberGold
       )
       Text(
-        text = "The Crucible remains free. Choose a kindness; support never gates cards, forging, or the Ledger.",
+        text = "The Crucible remains free. Choose a kindness; support never gates cards, forging, or the archive.",
         fontFamily = SpaceGroteskFontFamily,
         fontSize = 12.sp,
         color = AlabasterWhite
@@ -301,6 +303,9 @@ fun CrucibleForgePane(
   val projectedEgg by viewModel.projectedEgg.collectAsState()
   val canClaimDailyEgg by viewModel.canClaimDailyEgg.collectAsState()
   val lastHatchEvent by viewModel.lastHatchEvent.collectAsState()
+  val oysterRitual by viewModel.oysterRitual.collectAsState()
+  val canClaimMonthlyOyster by viewModel.canClaimMonthlyOyster.collectAsState()
+  val lastRitualEvent by viewModel.lastRitualEvent.collectAsState()
   var showFomercial by remember { mutableStateOf(false) }
   var showBreakConfirmation by remember { mutableStateOf(false) }
   var selectedFragmentIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -475,7 +480,27 @@ fun CrucibleForgePane(
           viewModel.lockDailyGuess(tier)
         },
         onOpenFomercial = { showFomercial = true },
-        onDismissHatchEvent = { viewModel.clearLastHatchEvent() }
+        onDismissHatchEvent = { viewModel.clearLastHatchEvent() },
+        onSelectHatchling = { viewModel.selectActiveHatchling(it) }
+      )
+    }
+
+    // 1b2. 1st-of-month Oyster of Concentrate & Ritual Room (bank up to 3x months for Strongest Def)
+    item {
+      RitualRoomCard(
+        ritualState = oysterRitual,
+        canClaimThisMonth = canClaimMonthlyOyster,
+        forgeTempC = archive.temperatureC,
+        lastRitualEvent = lastRitualEvent,
+        onClaimMonthlyOyster = {
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          viewModel.claimMonthlyOyster()
+        },
+        onPerformRitual = { count ->
+          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+          viewModel.performRitualDefense(count)
+        },
+        onDismissRitualEvent = { viewModel.clearLastRitualEvent() }
       )
     }
 
@@ -1144,6 +1169,15 @@ fun CrucibleForgePane(
     ForgeFomercialOverlay(
       onDismiss = { showFomercial = false },
       modifier = Modifier.fillMaxSize()
+    )
+  }
+  lastHatchEvent?.second?.let { hatched ->
+    val companion = mythEggs.hatchlings.firstOrNull { it.id == hatched.eggNumber }
+      ?: hatchlingForEgg(hatched.eggNumber, hatched.tier, hatched.hatchedDateKey)
+    HatchlingRevealDialog(
+      hatched = hatched,
+      companion = companion,
+      onDismiss = { viewModel.clearLastHatchEvent() }
     )
   }
   if (showBreakConfirmation) {

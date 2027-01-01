@@ -1,5 +1,6 @@
 package com.example.ui.screens.elforum
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,8 +55,10 @@ import com.example.viewmodel.ElForumViewModel
 fun ElForumScreen(
   viewModel: ElForumViewModel,
   onOpenCloudChambers: () -> Unit,
+  onOpenFullScreenBrowser: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
+  BackHandler(onBack = onOpenCloudChambers)
   val darkPaper by viewModel.darkPaperMode.collectAsState()
   val soundMuted by viewModel.soundMuted.collectAsState()
   val currentPath by viewModel.currentPath.collectAsState()
@@ -127,7 +130,8 @@ fun ElForumScreen(
         route = route,
         onNavigate = viewModel::navigate,
         onOpenExport = { showExportDialog = true },
-        onOpenCloudChambers = onOpenCloudChambers
+        onOpenCloudChambers = onOpenCloudChambers,
+        onOpenFullScreenBrowser = onOpenFullScreenBrowser
       )
 
       if (!statusNotice.isNullOrBlank()) {

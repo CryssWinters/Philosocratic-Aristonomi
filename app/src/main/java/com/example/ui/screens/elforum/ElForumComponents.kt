@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -202,6 +203,7 @@ fun BroadsideHeader(
   onNavigate: (String) -> Unit,
   onOpenExport: () -> Unit,
   onOpenCloudChambers: () -> Unit,
+  onOpenFullScreenBrowser: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   val palette = LocalArchivalPalette.current
@@ -277,16 +279,16 @@ fun BroadsideHeader(
       )
     }
 
-    // Subtle secondary line linking to existing Firestore Chambers without cluttering main header
+    // Secondary line linking to full-screen browser and X close back to regular Forum
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 16.dp, vertical = 0.dp),
+        .padding(start = 16.dp, end = 4.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically
     ) {
       Text(
-        text = "Affect Warrant · Open broadside (no sign-in required)",
+        text = "el.forum · Open broadside",
         fontFamily = PlusJakartaSansFontFamily,
         fontSize = 10.sp,
         color = palette.mutedInk,
@@ -294,18 +296,42 @@ fun BroadsideHeader(
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f)
       )
-      Text(
-        text = "Chambers",
-        fontFamily = PlusJakartaSansFontFamily,
-        fontSize = 10.sp,
-        textDecoration = TextDecoration.Underline,
-        color = palette.link,
-        modifier = Modifier
-          .minimumInteractiveComponentSize()
-          .clickable(onClick = onOpenCloudChambers)
-          .padding(horizontal = 4.dp, vertical = 2.dp)
-          .testTag("elforum_open_chambers_link")
-      )
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+          text = "Forum",
+          fontFamily = PlusJakartaSansFontFamily,
+          fontSize = 10.sp,
+          textDecoration = TextDecoration.Underline,
+          color = palette.link,
+          modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onOpenCloudChambers)
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .testTag("elforum_open_chambers_link")
+        )
+        IconButton(
+          onClick = onOpenFullScreenBrowser,
+          modifier = Modifier.testTag("elforum_open_browser_button")
+        ) {
+          Icon(
+            imageVector = Icons.Default.OpenInFull,
+            contentDescription = "Open full-screen browser",
+            tint = palette.accent,
+            modifier = Modifier.size(16.dp)
+          )
+        }
+        IconButton(
+          onClick = onOpenCloudChambers,
+          modifier = Modifier.testTag("elforum_close_button")
+        ) {
+          Icon(
+            imageVector = Icons.Default.Close,
+            contentDescription = "Close el.forum and stay on Forum",
+            tint = palette.ink,
+            modifier = Modifier.size(18.dp)
+          )
+        }
+      }
     }
     HorizontalDivider(color = palette.rule, thickness = 0.8.dp)
   }

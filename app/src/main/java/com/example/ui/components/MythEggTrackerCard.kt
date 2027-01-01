@@ -64,8 +64,10 @@ import com.example.data.crucible.HatchedMythEgg
 import com.example.data.crucible.MythEggState
 import com.example.data.crucible.MythEggTier
 import com.example.data.crucible.ProjectedMythEgg
+import com.example.data.crucible.activeHatchling
 import com.example.data.crucible.evaluateProjectedOffsetDay
 import com.example.data.crucible.formatBeganShort
+import com.example.data.crucible.hatchlingXpFraction
 import com.example.data.crucible.offsetDateKey
 import com.example.data.crucible.todayDateKey
 import com.example.ui.theme.AetherViolet
@@ -97,6 +99,7 @@ fun MythEggTrackerCard(
   onLockGuess: (MythEggTier) -> Unit,
   onOpenFomercial: () -> Unit,
   onDismissHatchEvent: () -> Unit,
+  onSelectHatchling: (Int) -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   var showChronicle by remember { mutableStateOf(false) }
@@ -135,10 +138,10 @@ fun MythEggTrackerCard(
           verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier.weight(1f)
         ) {
-          MythEggGlyph(
-            glowColor = tierColor,
+          SpottedMythEggGlyph(
+            spotColor = tierColor,
             crackLevel = (projectedEgg.effectiveMissedDays).coerceAtMost(5),
-            modifier = Modifier.size(34.dp)
+            modifier = Modifier.size(38.dp)
           )
           Spacer(modifier = Modifier.width(8.dp))
           Column {
@@ -515,6 +518,117 @@ fun MythEggTrackerCard(
                   tint = MutedSlate,
                   modifier = Modifier.size(16.dp)
                 )
+              }
+            }
+          }
+        }
+      }
+
+      // Active Hatchling Companion & Saved Progress Roster
+      val activeCompanion = eggState.activeHatchling()
+      if (activeCompanion != null) {
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = SmokedObsidian,
+          border = BorderStroke(1.dp, activeCompanion.tier.color.copy(alpha = 0.52f)),
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("hatchling_companion_panel")
+        ) {
+          Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+              HatchlingCompanionGlyph(
+                tier = activeCompanion.tier,
+                stage = activeCompanion.stage,
+                animateBounce = true,
+                modifier = Modifier.size(54.dp)
+              )
+              Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                  Text(
+                    text = activeCompanion.name,
+                    fontFamily = CinzelFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    color = AlabasterWhite
+                  )
+                  Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = activeCompanion.tier.color.copy(alpha = 0.2f)
+                  ) {
+                    Text(
+                      text = activeCompanion.stage.label.uppercase(),
+                      fontFamily = JetBrainsMonoFontFamily,
+                      fontSize = 8.sp,
+                      fontWeight = FontWeight.Bold,
+                      color = activeCompanion.tier.color,
+                      modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                  }
+                }
+                Text(
+                  text = "${activeCompanion.species} · ${activeCompanion.xp} XP saved",
+                  fontFamily = JetBrainsMonoFontFamily,
+                  fontSize = 9.sp,
+                  color = MutedSlate
+                )
+                LinearProgressIndicator(
+                  progress = { hatchlingXpFraction(activeCompanion.xp) },
+                  color = activeCompanion.tier.color,
+                  trackColor = BasaltSurface,
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                )
+                Text(
+                  text = "Scars: ${activeCompanion.scarsWitnessed}  ·  Claims: ${activeCompanion.eggsClaimedTogether}  ·  Rituals: ${activeCompanion.ritualsBlessed}",
+                  fontFamily = JetBrainsMonoFontFamily,
+                  fontSize = 8.5.sp,
+                  color = SurplusGreen
+                )
+              }
+            }
+
+            if (eggState.hatchlings.size > 1) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+              ) {
+                eggState.hatchlings.forEach { companion ->
+                  val selected = companion.id == activeCompanion.id
+                  Surface(
+                    onClick = { onSelectHatchling(companion.id) },
+                    shape = RoundedCornerShape(7.dp),
+                    color = if (selected) companion.tier.color.copy(alpha = 0.2f) else BasaltSurface,
+                    border = BorderStroke(1.dp, if (selected) companion.tier.color else OutlineBorder),
+                    modifier = Modifier
+                      .minimumInteractiveComponentSize()
+                      .testTag("select_hatchling_${companion.id}")
+                  ) {
+                    Text(
+                      text = "${companion.name} · ${companion.xp}XP",
+                      fontFamily = JetBrainsMonoFontFamily,
+                      fontSize = 9.sp,
+                      color = if (selected) companion.tier.color else MutedSlate,
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
+                  }
+                }
               }
             }
           }

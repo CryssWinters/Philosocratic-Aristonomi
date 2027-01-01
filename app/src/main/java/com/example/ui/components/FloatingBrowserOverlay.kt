@@ -79,13 +79,14 @@ const val CRUCIBLE_FORGING_URL = "https://ehfudgeo.ai.studio/"
 fun FloatingBrowserOverlay(
   initialUrl: String = CRUCIBLE_FORGING_URL,
   title: String = "Crucible Forging",
+  startExpanded: Boolean = false,
   onClose: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
   val density = LocalDensity.current
 
-  var isExpanded by remember { mutableStateOf(false) }
+  var isExpanded by remember(startExpanded) { mutableStateOf(startExpanded) }
   var isMinimized by remember { mutableStateOf(false) }
   var offsetX by remember { mutableFloatStateOf(0f) }
   var offsetY by remember { mutableFloatStateOf(0f) }
@@ -219,17 +220,17 @@ fun FloatingBrowserOverlay(
         }
       }
     } else {
-      val windowWidth = if (isExpanded) maxW - 12.dp else (maxW * 0.92f).coerceAtMost(520.dp)
-      val windowHeight = if (isExpanded) maxH - 24.dp else (maxH * 0.62f).coerceAtLeast(320.dp)
+      val windowWidth = if (isExpanded) maxW else (maxW * 0.92f).coerceAtMost(520.dp)
+      val windowHeight = if (isExpanded) maxH else (maxH * 0.62f).coerceAtLeast(320.dp)
 
       val maxOffsetX = with(density) { ((maxW - windowWidth) / 2f).toPx().coerceAtLeast(0f) }
       val maxOffsetY = with(density) { ((maxH - windowHeight) / 2f).toPx().coerceAtLeast(0f) }
 
       Surface(
-        shape = RoundedCornerShape(if (isExpanded) 12.dp else 16.dp),
+        shape = RoundedCornerShape(if (isExpanded) 0.dp else 16.dp),
         color = BasaltSurface,
-        border = BorderStroke(1.dp, EmpiricalCyan.copy(alpha = 0.7f)),
-        shadowElevation = 14.dp,
+        border = if (isExpanded) null else BorderStroke(1.dp, EmpiricalCyan.copy(alpha = 0.7f)),
+        shadowElevation = if (isExpanded) 0.dp else 14.dp,
         modifier = Modifier
           .align(Alignment.Center)
           .offset {
