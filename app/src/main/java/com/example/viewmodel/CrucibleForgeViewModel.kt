@@ -6,6 +6,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.crucible.BASE_FORGE_RATE_PERCENT
 import com.example.data.crucible.BASE_FORGE_TEMP_C
+import com.example.data.crucible.CardFragment
+import com.example.data.crucible.CardFragmentPart
+import com.example.data.crucible.calculateCauldronHeatGain
 import com.example.data.crucible.CrucibleAnvilAudio
 import com.example.data.crucible.CrucibleForgeCatalog
 import com.example.data.crucible.DEFAULT_BEGAN_DATE_KEY
@@ -24,7 +27,8 @@ import com.example.data.crucible.MythEggTier
 import com.example.data.crucible.ProjectedMythEgg
 import com.example.data.crucible.STARTER_EGG_COUNT
 import com.example.data.crucible.STARTER_HAND_SIZE
-import com.example.data.crucible.bonusShardCountForTier
+import com.example.data.crucible.bonusCardCountForTier
+import com.example.data.crucible.buildResidualCard
 import com.example.data.crucible.daysBetweenDateKeys
 import com.example.data.crucible.domainOrFallback
 import com.example.data.crucible.evaluateMythEggResult
@@ -50,6 +54,16 @@ private const val PREFS_NAME = "crucible_forge_archive_v1"
 private const val KEY_ARCHIVE_JSON = "archive_state_json"
 private const val KEY_MYTH_EGGS_JSON = "myth_eggs_state_json"
 private const val KEY_AUDIO_MUTED = "audio_muted"
+private val legacyShardTerm = Regex("""\bshards?\b""", RegexOption.IGNORE_CASE)
+
+private fun cardTerminology(value: String): String = legacyShardTerm.replace(value) { match ->
+  val replacement = if (match.value.endsWith("s", ignoreCase = true)) "cards" else "card"
+  if (match.value.firstOrNull()?.isUpperCase() == true) {
+    replacement.replaceFirstChar { it.uppercase() }
+  } else {
+    replacement
+  }
+}
 
 /**
  * Owns the blackened living anvil and the irreversible Archive of Consequence.
@@ -66,7 +80,7 @@ class CrucibleForgeViewModel(application: Application) : AndroidViewModel(applic
   val anvilCards: StateFlow<List<ForgeCard>> = _anvilCards.asStateFlow()
 
   private val _dealtHand = MutableStateFlow<List<ForgeCard>>(
-    CrucibleForgeCatalog.drawHand(count = STARTER_HAND_SIZE)
+    _archive.value.residualCards + CrucibleForgeCatalog.drawHand(count = STARTER_HAND_SIZE)
   )
   val dealtHand: StateFlow<List<ForgeCard>> = _dealtHand.asStateFlow()
 
@@ -82,7 +96,7 @@ class CrucibleForgeViewModel(application: Application) : AndroidViewModel(applic
   private val _searchQuery = MutableStateFlow("")
   val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
-  private val _vaultMode = MutableStateFlow(0) // 0: Drawn Hand (9+), 1: Browse 1,680 Archive
+  private val _vaultMode = MutableStateFlow(0) // 0: Drawn Hand (9+), 1: Browse full card archive
   val vaultMode: StateFlow<Int> = _vaultMode.asStateFlow()
 
   private val _audioMuted = MutableStateFlow(prefs.getBoolean(KEY_AUDIO_MUTED, false).also {
@@ -153,7 +167,8 @@ class CrucibleForgeViewModel(application: Application) : AndroidViewModel(applic
 
   fun dealFreshHand() {
     val activeIds = _anvilCards.value.mapTo(mutableSetOf()) { it.id }
-    _dealtHand.value = CrucibleForgeCatalog.drawHand(count = STARTER_HAND_SIZE, excludeIds = activeIds)
+    _dealtHand.value = _archive.value.residualCards +
+      CrucibleForgeCatalog.drawHand(count = STARTER_HAND_SIZE, excludeIds = activeIds)
     _vaultMode.value = 0
   }
 
@@ -188,7 +203,7 @@ class CrucibleForgeViewModel(application: Application) : AndroidViewModel(applic
     )
     _mythEggs.value = updated
     persistMythEggs(updated)
-    CrucibleAnvilAudio.playShardTap(newStreak.coerceAtMost(12))
+    CrucibleAnvilAudio.playCardTap(newStreak.coerceAtMost(12))
     return true
   }
 
@@ -204,12 +219,12 @@ class CrucibleForgeViewModel(application: Application) : AndroidViewModel(applic
     )
     _mythEggs.value = updated
     persistMythEggs(updated)
-    CrucibleAnvilAudio.playShardTap(5)
+    CrucibleAnvilAudio.playCardTap(5)
   }
 
   /**
    * Hatches one available Myth Egg yielding multiple rewards:
-   * 1–3 Shards (placed straight into Hand), a Relic, Thermal Essence, Vein Bonus,
+   * 1–3 cards (placed straight into Hand), a Relic, Thermal Essence, Vein Bonus,
    * and Oracle Guess scoring against today's locked call.
    */
   fun hatchMythEgg(): HatchedMythEgg? {
@@ -237,14 +252,14 @@ class CrucibleForgeViewModel(application: Application) : AndroidViewModel(applic
     val seedIdx = ((state.hatchedEggs.size + 1) * 37 + projection.valueScore + projection.daysSinceBegan) % pool.size
     val awardedPrimary = pool[seedIdx.coerceIn(0, pool.lastIndex)]
 
-    // Draw bonus secondary shards scaled by tier (Solar Mythic = 3 total, Gilded/Ember = 2 total)
-    val bonusCount = bonusShardCountForTier(projection.tier)
+    // Draw bonus cards scaled by tier (Solar Mythic = 3 total, Gilded/Ember = 2 total)
+    val bonusCount = bonusCardCountForTier(projection.tier)
     val fallbackPool = CrucibleForgeCatalog.allCards.filter { it.id != awardedPrimary.id && it.id !in existingIds }
-    val bonusShards = mutableListOf<ForgeCard>()
+    val bonusCards = mutableListOf<ForgeCard>()
     for (b in 0 until bonusCount) {
       if (fallbackPool.isEmpty()) break
       val pick = fallbackPool[(seedIdx + (b + 1) * 53) % fallbackPool.size]
-      if (bonusShards.none { it.id == pick.id }) bonusShards.add(pick)
+      if (bonusCards.none { it.id == pick.id }) bonusCards.add(pick)
     }
 
     val relic = pickMythRelic(projection.tier, state.hatchedEggs.size + 1)
@@ -265,11 +280,11 @@ class CrucibleForgeViewModel(application: Application) : AndroidViewModel(applic
     }
 
     val note = when (projection.tier) {
-      MythEggTier.SOLAR_MYTHIC -> "Unbroken heat yielded 3 shards, a mythic relic, and pure quench."
-      MythEggTier.GILDED_FABLE -> "Steady attendance delivered 2 shards, a relic, and gold temper."
-      MythEggTier.EMBER_RELIC -> "Moderate heat hatched 2 shards and a steady ember relic."
-      MythEggTier.ASH_BOUND -> "Missed streak days cooled the hatch to 1 shard and ash relic."
-      MythEggTier.CRACKED_HOLLOW -> "Long streak loss cracked the shell into 1 shard and a flare."
+      MythEggTier.SOLAR_MYTHIC -> "Unbroken heat yielded 3 cards, a mythic relic, and pure quench."
+      MythEggTier.GILDED_FABLE -> "Steady attendance delivered 2 cards, a relic, and gold temper."
+      MythEggTier.EMBER_RELIC -> "Moderate heat hatched 2 cards and a steady ember relic."
+      MythEggTier.ASH_BOUND -> "Missed streak days cooled the hatch to 1 card and ash relic."
+      MythEggTier.CRACKED_HOLLOW -> "Long streak loss cracked the shell into 1 card and a flare."
     }
 
     val hatched = HatchedMythEgg(
@@ -285,7 +300,7 @@ class CrucibleForgeViewModel(application: Application) : AndroidViewModel(applic
       shardAwardedTitle = awardedPrimary.title,
       hatchedDateKey = today,
       note = note,
-      extraShardLabels = bonusShards.map { "${it.code} ${it.form}" },
+      extraShardLabels = bonusCards.map { "${it.code} ${it.form}" },
       relicName = relic,
       thermalEssenceLabel = essenceLabel,
       veinBonusMillions = veinBonus,
@@ -312,15 +327,15 @@ class CrucibleForgeViewModel(application: Application) : AndroidViewModel(applic
     _archive.value = updatedArchive
     persistArchive(updatedArchive)
 
-    // Place all newly hatched shards at the front of the active hand for immediate forging.
-    val newCards = (listOf(awardedPrimary) + bonusShards)
+    // Place all newly hatched cards at the front of the active hand for immediate forging.
+    val newCards = (listOf(awardedPrimary) + bonusCards)
       .filter { candidate -> _dealtHand.value.none { it.id == candidate.id } }
     if (newCards.isNotEmpty()) {
       _dealtHand.value = newCards + _dealtHand.value
     }
     _vaultMode.value = 0
     _lastHatchEvent.value = System.currentTimeMillis() to hatched
-    CrucibleAnvilAudio.playShardTap(
+    CrucibleAnvilAudio.playCardTap(
       when (projection.tier) {
         MythEggTier.SOLAR_MYTHIC -> 12
         MythEggTier.GILDED_FABLE -> 9
@@ -337,11 +352,11 @@ class CrucibleForgeViewModel(application: Application) : AndroidViewModel(applic
     val exists = current.any { it.id == card.id }
     return if (exists) {
       _anvilCards.value = current.filterNot { it.id == card.id }
-      CrucibleAnvilAudio.playShardTap(current.size - 1)
+      CrucibleAnvilAudio.playCardTap(current.size - 1)
       true
     } else if (current.size < MAX_ANVIL_CARDS) {
       _anvilCards.value = current + card
-      CrucibleAnvilAudio.playShardTap(current.size + 1)
+      CrucibleAnvilAudio.playCardTap(current.size + 1)
       true
     } else {
       false
@@ -352,17 +367,97 @@ class CrucibleForgeViewModel(application: Application) : AndroidViewModel(applic
     _anvilCards.value = emptyList()
   }
 
+  fun breakSelectedCards(): Boolean {
+    val selectedCards = _anvilCards.value
+    if (selectedCards.isEmpty()) return false
+    val handIds = _dealtHand.value.mapTo(mutableSetOf()) { it.id }
+    if (selectedCards.any { it.id !in handIds }) return false
+
+    val state = _archive.value
+    var nextFragmentId = state.nextFragmentId
+    val selectedIds = selectedCards.mapTo(mutableSetOf()) { it.id }
+    val newFragments = selectedCards.flatMap { card ->
+      listOf(
+        CardFragment(nextFragmentId++, CardFragmentPart.DOMAIN, card),
+        CardFragment(nextFragmentId++, CardFragmentPart.FORM, card)
+      )
+    }
+    val updated = state.copy(
+      cardFragments = newFragments + state.cardFragments,
+      residualCards = state.residualCards.filterNot { it.id in selectedIds },
+      nextFragmentId = nextFragmentId
+    )
+    _archive.value = updated
+    persistArchive(updated)
+
+    _dealtHand.value = _dealtHand.value.filterNot { it.id in selectedIds }
+    _anvilCards.value = emptyList()
+    CrucibleAnvilAudio.playCardTap(newFragments.size.coerceAtMost(12))
+    return true
+  }
+
+  fun feedFragmentsToCauldron(fragmentIds: Set<Long>): Boolean {
+    val state = _archive.value
+    if (fragmentIds.isEmpty() || state.temperatureC >= MAX_FORGE_TEMP_C) return false
+    if (state.cardFragments.count { it.fragmentId in fragmentIds } != fragmentIds.size) return false
+    val heatGain = calculateCauldronHeatGain(
+      fragmentIds.size,
+      state.cauldronHeatRemainderHalfC
+    )
+    val temperatureC = (state.temperatureC + heatGain.wholeDegreesC)
+      .coerceAtMost(MAX_FORGE_TEMP_C)
+    val updated = state.copy(
+      temperatureC = temperatureC,
+      cauldronHeatRemainderHalfC = if (temperatureC == MAX_FORGE_TEMP_C) {
+        0
+      } else {
+        heatGain.remainderHalfC
+      },
+      cardFragments = state.cardFragments.filterNot { it.fragmentId in fragmentIds }
+    )
+    _archive.value = updated
+    persistArchive(updated)
+    CrucibleAnvilAudio.playCardTap(fragmentIds.size.coerceAtMost(12))
+    return true
+  }
+
+  fun forgeResidualCard(domainFragmentId: Long, formFragmentId: Long): ForgeCard? {
+    val state = _archive.value
+    val domainFragment = state.cardFragments.firstOrNull {
+      it.fragmentId == domainFragmentId && it.part == CardFragmentPart.DOMAIN
+    } ?: return null
+    val formFragment = state.cardFragments.firstOrNull {
+      it.fragmentId == formFragmentId && it.part == CardFragmentPart.FORM
+    } ?: return null
+    if (domainFragment.sourceCard.id == formFragment.sourceCard.id) return null
+
+    val residual = buildResidualCard(domainFragment, formFragment, state.nextResidualNumber)
+    val consumedIds = setOf(domainFragmentId, formFragmentId)
+    val updated = state.copy(
+      cardFragments = state.cardFragments.filterNot { it.fragmentId in consumedIds },
+      residualCards = state.residualCards + residual,
+      nextResidualNumber = state.nextResidualNumber + 1
+    )
+    _archive.value = updated
+    persistArchive(updated)
+    _dealtHand.value = listOf(residual) + _dealtHand.value
+    _vaultMode.value = 0
+    CrucibleAnvilAudio.playCardTap(2)
+    return residual
+  }
+
   fun clearLastStrikeEvent() {
     _lastStrikeEvent.value = null
   }
 
   /**
-   * Irreversibly burns the active shard combination onto the Crucible Ledger.
+   * Irreversibly burns the active card combination onto the Crucible Ledger.
    * Updates forge temperature, clamped 0%-10% rate, and glowing domain veins permanently.
    */
   fun strikeAnvil(): ForgeScar? {
     val cards = _anvilCards.value
     if (cards.size < MIN_ANVIL_CARDS) return null
+    val selectedIds = cards.mapTo(mutableSetOf()) { it.id }
     val state = _archive.value
     val preview = CrucibleForgeCatalog.previewCombination(
       selectedCards = cards,
@@ -409,10 +504,15 @@ class CrucibleForgeViewModel(application: Application) : AndroidViewModel(applic
 
     val newArchive = ForgeArchiveState(
       temperatureC = preview.projectedHeatAfterC,
+      cauldronHeatRemainderHalfC = state.cauldronHeatRemainderHalfC,
       currentRatePercent = preview.projectedRatePercent,
       totalFundVeinsMillions = ((state.totalFundVeinsMillions + preview.projectedFundDelta) * 10.0).roundToInt() / 10.0,
       domainVeinTotals = updatedDomainTotals,
-      scars = listOf(scar) + state.scars
+      scars = listOf(scar) + state.scars,
+      cardFragments = state.cardFragments,
+      residualCards = state.residualCards.filterNot { it.id in selectedIds },
+      nextFragmentId = state.nextFragmentId,
+      nextResidualNumber = state.nextResidualNumber
     )
 
     _archive.value = newArchive
@@ -420,7 +520,7 @@ class CrucibleForgeViewModel(application: Application) : AndroidViewModel(applic
     CrucibleAnvilAudio.playAnvilStrike(cards.size, preview.projectedVerdict)
     _anvilCards.value = emptyList()
     // Refresh hand so the next forging starts from fresh embers.
-    _dealtHand.value = CrucibleForgeCatalog.drawHand(count = STARTER_HAND_SIZE)
+    _dealtHand.value = newArchive.residualCards + CrucibleForgeCatalog.drawHand(count = STARTER_HAND_SIZE)
     _lastStrikeEvent.value = System.currentTimeMillis() to scar
     return scar
   }
@@ -440,26 +540,43 @@ class CrucibleForgeViewModel(application: Application) : AndroidViewModel(applic
   fun buildScarShareText(scar: ForgeScar): String {
     val rSign = if (scar.rateDeltaApplied >= 0) "+" else ""
     val fSign = if (scar.fundDeltaMillions >= 0) "+" else ""
-    val shards = scar.cardTitles.joinToString("\n") { "- $it" }
+    val cards = scar.cardTitles.joinToString("\n") { "- $it" }
     return buildString {
       append("${scar.scarCode} · ${scar.alloyName} [${scar.verdict.label}]\n")
-      append("Tier: ${scar.tier.label} (${scar.cardIds.size} shards)\n")
+      append("Tier: ${scar.tier.label} (${scar.cardIds.size} cards)\n")
       append("Temp: ${scar.tempBeforeC}°C → ${scar.tempAfterC}°C\n")
       append("Rate: ${fmt1(scar.rateBeforePercent)}% → ${fmt1(scar.rateAfterPercent)}% ($rSign${fmt1(scar.rateDeltaApplied)}%)\n")
       append("Allocation Vein: $fSign${fmt1(scar.fundDeltaMillions)}M\n")
       append("\n${scar.inscription}\n")
-      append("\nForged Shards:\n$shards")
+      append("\nForged Cards:\n$cards")
     }
   }
 
   private fun persistArchive(state: ForgeArchiveState) {
     val root = JSONObject().apply {
       put("temperatureC", state.temperatureC)
+      put("cauldronHeatRemainderHalfC", state.cauldronHeatRemainderHalfC)
       put("currentRatePercent", state.currentRatePercent)
       put("totalFundVeinsMillions", state.totalFundVeinsMillions)
+      put("nextFragmentId", state.nextFragmentId)
+      put("nextResidualNumber", state.nextResidualNumber)
       val totalsObj = JSONObject()
       state.domainVeinTotals.forEach { (k, v) -> totalsObj.put(k, v) }
       put("domainVeinTotals", totalsObj)
+      val fragmentsArr = JSONArray()
+      state.cardFragments.forEach { fragment ->
+        fragmentsArr.put(
+          JSONObject().apply {
+            put("fragmentId", fragment.fragmentId)
+            put("part", fragment.part.name)
+            put("sourceCard", forgeCardToJson(fragment.sourceCard))
+          }
+        )
+      }
+      put("cardFragments", fragmentsArr)
+      put("residualCards", JSONArray().apply {
+        state.residualCards.forEach { card -> put(forgeCardToJson(card)) }
+      })
       val scarsArr = JSONArray()
       state.scars.forEach { s ->
         val obj = JSONObject().apply {
@@ -540,12 +657,41 @@ class CrucibleForgeViewModel(application: Application) : AndroidViewModel(applic
           )
         )
       }
+      val fragments = mutableListOf<CardFragment>()
+      val fragmentsArr = root.optJSONArray("cardFragments") ?: JSONArray()
+      for (i in 0 until fragmentsArr.length()) {
+        val fragmentObj = fragmentsArr.optJSONObject(i) ?: continue
+        val sourceCardObj = fragmentObj.optJSONObject("sourceCard") ?: continue
+        val part = CardFragmentPart.entries.firstOrNull {
+          it.name == fragmentObj.optString("part")
+        } ?: continue
+        fragments.add(
+          CardFragment(
+            fragmentId = fragmentObj.optLong("fragmentId", i.toLong() + 1L),
+            part = part,
+            sourceCard = forgeCardFromJson(sourceCardObj)
+          )
+        )
+      }
+      val residualCards = mutableListOf<ForgeCard>()
+      val residualCardsArr = root.optJSONArray("residualCards") ?: JSONArray()
+      for (i in 0 until residualCardsArr.length()) {
+        residualCardsArr.optJSONObject(i)?.let { residualCards.add(forgeCardFromJson(it)) }
+      }
       ForgeArchiveState(
         temperatureC = root.optInt("temperatureC", BASE_FORGE_TEMP_C),
+        cauldronHeatRemainderHalfC = root.optInt("cauldronHeatRemainderHalfC", 0).coerceIn(0, 1),
         currentRatePercent = root.optDouble("currentRatePercent", BASE_FORGE_RATE_PERCENT),
         totalFundVeinsMillions = root.optDouble("totalFundVeinsMillions", 0.0),
         domainVeinTotals = totals,
-        scars = scars
+        scars = scars,
+        cardFragments = fragments,
+        residualCards = residualCards,
+        nextFragmentId = root.optLong(
+          "nextFragmentId",
+          (fragments.maxOfOrNull { it.fragmentId } ?: 0L) + 1L
+        ),
+        nextResidualNumber = root.optInt("nextResidualNumber", 1)
       )
     } catch (_: Exception) {
       ForgeArchiveState()
@@ -597,6 +743,32 @@ class CrucibleForgeViewModel(application: Application) : AndroidViewModel(applic
     prefs.edit().putString(KEY_MYTH_EGGS_JSON, root.toString()).apply()
   }
 
+  private fun forgeCardToJson(card: ForgeCard): JSONObject = JSONObject().apply {
+    put("id", card.id)
+    put("code", card.code)
+    put("title", card.title)
+    put("domain", card.domain.name)
+    put("form", card.form)
+    put("stance", card.stance)
+    put("rateShift", card.rateShift)
+    put("fundDeltaMillions", card.fundDeltaMillions)
+    put("heatDeltaC", card.heatDeltaC)
+    put("epigram", card.epigram)
+  }
+
+  private fun forgeCardFromJson(obj: JSONObject): ForgeCard = ForgeCard(
+    id = obj.optInt("id", 1),
+    code = obj.optString("code", "#0001"),
+    title = obj.optString("title", "Recovered Card"),
+    domain = domainOrFallback(obj.optString("domain")),
+    form = obj.optString("form", "Residual"),
+    stance = obj.optString("stance", "Recovered"),
+    rateShift = obj.optDouble("rateShift", 0.0),
+    fundDeltaMillions = obj.optDouble("fundDeltaMillions", 0.0),
+    heatDeltaC = obj.optInt("heatDeltaC", 0),
+    epigram = obj.optString("epigram", "")
+  )
+
   private fun loadMythEggs(): MythEggState {
     val raw = prefs.getString(KEY_MYTH_EGGS_JSON, null)
       ?: return MythEggState(
@@ -624,11 +796,11 @@ class CrucibleForgeViewModel(application: Application) : AndroidViewModel(applic
             daysSinceBegan = o.optInt("daysSinceBegan", 0),
             shardAwardedId = o.optInt("shardAwardedId", 1),
             shardAwardedCode = o.optString("shardAwardedCode", "#0001"),
-            shardAwardedTitle = o.optString("shardAwardedTitle", "Myth Shard"),
+            shardAwardedTitle = o.optString("shardAwardedTitle", "Myth Card"),
             hatchedDateKey = o.optString("hatchedDateKey", todayDateKey()),
-            note = o.optString("note", ""),
+            note = cardTerminology(o.optString("note", "")),
             extraShardLabels = extras,
-            relicName = o.optString("relicName", "Ember Token"),
+            relicName = cardTerminology(o.optString("relicName", "Ember Token")),
             thermalEssenceLabel = o.optString("thermalEssenceLabel", "+15°C Spark"),
             veinBonusMillions = o.optDouble("veinBonusMillions", 0.0),
             oracleGuessTier = guessTierStr?.let { mythEggTierOrFallback(it) },

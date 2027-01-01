@@ -120,10 +120,10 @@ fun CrucibleAnvilCanvas(
       )
     )
 
-    // 2. Ember core glow — breathes faster and brighter with temperature & loaded shards
-    val shardBoost = (activeCardCount / 12f) * 0.22f
+    // 2. Ember core glow — breathes faster and brighter with temperature & loaded cards
+    val cardBoost = (activeCardCount / 12f) * 0.22f
     val burstBoost = strikeBurst.value * 0.5f
-    val coreAlpha = (0.16f + tempFraction * 0.28f + pulse * 0.1f + shardBoost + burstBoost)
+    val coreAlpha = (0.16f + tempFraction * 0.28f + pulse * 0.1f + cardBoost + burstBoost)
       .coerceIn(0f, 0.85f)
     drawCircle(
       brush = Brush.radialGradient(
@@ -196,7 +196,7 @@ fun CrucibleAnvilCanvas(
       style = Stroke(width = 1.5.dp.toPx())
     )
 
-    // 6. Active shard charge ticks inside ring (12 sockets around the perimeter)
+    // 6. Active card charge ticks inside ring (12 sockets around the perimeter)
     val socketRadius = baseRadius * 0.84f
     for (s in 0 until 12) {
       val a = ((s * 30f) - 90f) * (PI / 180.0)

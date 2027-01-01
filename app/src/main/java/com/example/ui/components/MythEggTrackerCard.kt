@@ -485,7 +485,7 @@ fun MythEggTrackerCard(
                   )
                 }
                 Text(
-                  text = "Shards: ${h.shardAwardedCode} ${h.shardAwardedTitle}" +
+                  text = "Cards: ${h.shardAwardedCode} ${h.shardAwardedTitle}" +
                     if (h.extraShardLabels.isNotEmpty()) " + ${h.extraShardLabels.joinToString(", ")}" else "",
                   fontFamily = SpaceGroteskFontFamily,
                   fontSize = 11.sp,
@@ -558,9 +558,9 @@ fun MythEggTrackerCard(
                 verticalAlignment = Alignment.CenterVertically
               ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
-                  val shardCount = 1 + h.extraShardLabels.size
+                  val cardCount = 1 + h.extraShardLabels.size
                   Text(
-                    text = "#${h.eggNumber} ${h.tier.label} · ${shardCount} shard${if (shardCount > 1) "s" else ""}",
+                    text = "#${h.eggNumber} ${h.tier.label} · $cardCount card${if (cardCount > 1) "s" else ""}",
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 10.sp,
                     color = h.tier.color
