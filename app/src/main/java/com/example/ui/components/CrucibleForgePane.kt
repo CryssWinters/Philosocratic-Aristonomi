@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -26,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -49,6 +52,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -61,6 +65,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -72,10 +81,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.crucible.ForgeCard
+import com.example.data.crucible.CardFragmentPart
 import com.example.data.crucible.ForgeDomain
 import com.example.data.crucible.ForgeScar
 import com.example.data.crucible.MAX_ANVIL_CARDS
+import com.example.data.crucible.MAX_FORGE_TEMP_C
+import com.example.data.crucible.calculateCauldronHeatGain
 import com.example.data.crucible.MIN_ANVIL_CARDS
+import com.example.data.crucible.RED_FOX_CARD_ID
 import com.example.data.crucible.TOTAL_FORGE_CARDS
 import com.example.data.crucible.thermalColorForTemp
 import com.example.data.crucible.thermalLabelForTemp
@@ -289,6 +302,8 @@ fun CrucibleForgePane(
   val canClaimDailyEgg by viewModel.canClaimDailyEgg.collectAsState()
   val lastHatchEvent by viewModel.lastHatchEvent.collectAsState()
   var showFomercial by remember { mutableStateOf(false) }
+  var showBreakConfirmation by remember { mutableStateOf(false) }
+  var selectedFragmentIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
 
   val anvilIds by remember(anvilCards) {
     derivedStateOf { anvilCards.mapTo(mutableSetOf()) { it.id } }
@@ -306,6 +321,19 @@ fun CrucibleForgePane(
       else viewModel.filteredVaultCards(domainFilter, searchQuery).size
     }
   }
+  val selectedFragments = archive.cardFragments.filter { it.fragmentId in selectedFragmentIds }
+  val selectedDomainFragment = selectedFragments.singleOrNull { it.part == CardFragmentPart.DOMAIN }
+  val selectedFormFragment = selectedFragments.singleOrNull { it.part == CardFragmentPart.FORM }
+  val canForgeResidual = selectedFragments.size == 2 &&
+    selectedDomainFragment != null && selectedFormFragment != null &&
+    selectedDomainFragment.sourceCard.id != selectedFormFragment.sourceCard.id
+  val cauldronHeatGain = calculateCauldronHeatGain(
+    selectedFragments.size,
+    archive.cauldronHeatRemainderHalfC
+  )
+  val selectedFragmentLabel = if (selectedFragments.size == 1) "shard" else "shards"
+  val canFeedCauldron = selectedFragments.isNotEmpty() &&
+    archive.temperatureC < MAX_FORGE_TEMP_C
 
   val emberColor = thermalColorForTemp(archive.temperatureC)
   val dateFmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
@@ -362,7 +390,7 @@ fun CrucibleForgePane(
                 color = emberColor
               )
               Text(
-                text = "${thermalLabelForTemp(archive.temperatureC)} · $TOTAL_FORGE_CARDS SHARDS",
+                text = "${thermalLabelForTemp(archive.temperatureC)} · $TOTAL_FORGE_CARDS CARDS",
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 9.sp,
                 color = MutedSlate
@@ -546,7 +574,7 @@ fun CrucibleForgePane(
 
           if (anvilCards.isEmpty()) {
             Text(
-              text = "Select $MIN_ANVIL_CARDS to $MAX_ANVIL_CARDS shards below. Two sing; three braid; five to twelve reshape the metal.",
+              text = "Select $MIN_ANVIL_CARDS to $MAX_ANVIL_CARDS cards below. Two sing; three braid; five to twelve reshape the metal.",
               fontFamily = SpaceGroteskFontFamily,
               fontSize = 12.sp,
               color = MutedSlate
@@ -677,7 +705,7 @@ fun CrucibleForgePane(
             ) {
               Icon(
                 imageVector = Icons.Default.Casino,
-                contentDescription = "Deal 9 starter shards",
+                contentDescription = "Deal 9 starter cards",
                 tint = EmpiricalCyan,
                 modifier = Modifier.size(16.dp)
               )
@@ -715,7 +743,7 @@ fun CrucibleForgePane(
               )
               Spacer(modifier = Modifier.width(6.dp))
               Text(
-                text = if (preview != null) "Strike & Burn Scar" else "Lay $MIN_ANVIL_CARDS+ Shards",
+                text = if (preview != null) "Strike & Burn Scar" else "Lay $MIN_ANVIL_CARDS+ Cards",
                 fontFamily = CinzelFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,
@@ -723,11 +751,193 @@ fun CrucibleForgePane(
               )
             }
           }
+
+          val canBreakSelectedCards = anvilCards.isNotEmpty() &&
+            anvilCards.all { selected -> dealtHand.any { it.id == selected.id } }
+          OutlinedButton(
+            onClick = { showBreakConfirmation = true },
+            enabled = canBreakSelectedCards,
+            border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.65f)),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(44.dp)
+              .testTag("break_selected_cards_button")
+          ) {
+            Text(
+              text = "Break selected hand cards into components",
+              fontFamily = SpaceGroteskFontFamily,
+              fontSize = 11.sp,
+              color = if (canBreakSelectedCards) WarningAmber else DimSlate
+            )
+          }
+          Text(
+            text = if (canBreakSelectedCards) {
+              "Consumes the selected cards; each yields one Domain shard and one Form shard."
+            } else {
+              "Breakdown is available for selected cards from the dealt hand."
+            },
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = 9.sp,
+            color = MutedSlate
+          )
         }
       }
     }
 
-    // 4. 1,680-Card Shard Vault Controls
+    item {
+      Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = BasaltSurface),
+        border = BorderStroke(1.dp, EmpiricalCyan.copy(alpha = 0.42f)),
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("cauldron_fragments_card")
+      ) {
+        Column(
+          modifier = Modifier.padding(12.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Text(
+              text = "MISS HUNGER · CAULDRON",
+              fontFamily = CinzelFontFamily,
+              fontSize = 11.sp,
+              letterSpacing = 0.8.sp,
+              color = EmpiricalCyan
+            )
+            Text(
+              text = "${archive.cardFragments.size} fragments · ${archive.temperatureC}°C",
+              fontFamily = JetBrainsMonoFontFamily,
+              fontSize = 9.sp,
+              color = thermalColorForTemp(archive.temperatureC)
+            )
+          }
+          Text(
+            text = "Combine a Domain and Form shard from different cards into a residual, or feed any number of shards to the Cauldron (7.5°C each; half degrees carry). Unfed shards stay in your reserve.",
+            fontFamily = SpaceGroteskFontFamily,
+            fontSize = 11.sp,
+            color = MutedSlate
+          )
+          Text(
+            text = "Residual cards stay in your in-game hand until you forge them.",
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = 9.sp,
+            color = DimSlate
+          )
+
+          if (archive.cardFragments.isEmpty()) {
+            Text(
+              text = "Break a card from your dealt hand to make its two components.",
+              fontFamily = JetBrainsMonoFontFamily,
+              fontSize = 9.sp,
+              color = DimSlate
+            )
+          } else {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              items(archive.cardFragments, key = { it.fragmentId }) { fragment ->
+                val selected = fragment.fragmentId in selectedFragmentIds
+                Surface(
+                  onClick = {
+                    selectedFragmentIds = when {
+                      selected -> selectedFragmentIds - fragment.fragmentId
+                      else -> selectedFragmentIds + fragment.fragmentId
+                    }
+                  },
+                  shape = RoundedCornerShape(8.dp),
+                  color = if (selected) EmpiricalCyan.copy(alpha = 0.18f) else SmokedObsidian,
+                  border = BorderStroke(
+                    1.dp,
+                    if (selected) EmpiricalCyan else OutlineBorder
+                  ),
+                  modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("card_fragment_${fragment.fragmentId}")
+                ) {
+                  Column(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                  ) {
+                    Text(
+                      text = "${fragment.part.label} shard",
+                      fontFamily = JetBrainsMonoFontFamily,
+                      fontSize = 9.sp,
+                      color = EmpiricalCyan
+                    )
+                    Text(
+                      text = "${fragment.sourceCard.code} ${fragment.sourceCard.form}",
+                      fontFamily = SpaceGroteskFontFamily,
+                      fontSize = 10.sp,
+                      color = AlabasterWhite,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis
+                    )
+                  }
+                }
+              }
+            }
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            OutlinedButton(
+              onClick = {
+                selectedDomainFragment?.let { domainFragment ->
+                  selectedFormFragment?.let { formFragment ->
+                    viewModel.forgeResidualCard(domainFragment.fragmentId, formFragment.fragmentId)
+                    selectedFragmentIds = selectedFragmentIds -
+                      domainFragment.fragmentId - formFragment.fragmentId
+                  }
+                }
+              },
+              enabled = canForgeResidual,
+              border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.6f)),
+              shape = RoundedCornerShape(9.dp),
+              modifier = Modifier
+                .weight(1f)
+                .height(44.dp)
+                .testTag("forge_residual_card_button")
+            ) {
+              Text(
+                text = "Forge residual",
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = 11.sp,
+                color = if (canForgeResidual) AmberGold else DimSlate
+              )
+            }
+            OutlinedButton(
+              onClick = {
+                val fragmentIds = selectedFragments.mapTo(mutableSetOf()) { it.fragmentId }
+                if (viewModel.feedFragmentsToCauldron(fragmentIds)) {
+                  selectedFragmentIds = selectedFragmentIds - fragmentIds
+                }
+              },
+              enabled = canFeedCauldron,
+              border = BorderStroke(1.dp, EmpiricalCyan.copy(alpha = 0.6f)),
+              shape = RoundedCornerShape(9.dp),
+              modifier = Modifier
+                .weight(1f)
+                .height(44.dp)
+                .testTag("feed_cauldron_button")
+            ) {
+              Text(
+                text = "Feed ${selectedFragments.size} $selectedFragmentLabel +${cauldronHeatGain.wholeDegreesC}°C",
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = 10.sp,
+                color = if (canFeedCauldron) EmpiricalCyan else DimSlate
+              )
+            }
+          }
+        }
+      }
+    }
+
+    // 4. Card Vault Controls
     item {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -772,7 +982,7 @@ fun CrucibleForgePane(
           OutlinedTextField(
             value = searchQuery,
             onValueChange = viewModel::setSearchQuery,
-            placeholder = { Text("Search $TOTAL_FORGE_CARDS shards (#0412, Audit, Transit…)", fontSize = 12.sp, color = MutedSlate) },
+            placeholder = { Text("Search $TOTAL_FORGE_CARDS cards (#0412, Audit, Transit…)", fontSize = 12.sp, color = MutedSlate) },
             leadingIcon = {
               Icon(Icons.Default.Search, contentDescription = null, tint = MutedSlate, modifier = Modifier.size(16.dp))
             },
@@ -835,7 +1045,7 @@ fun CrucibleForgePane(
       }
     }
 
-    // 5. Shard Cards (2-column compact rows for fast browsing)
+    // 5. Cards (2-column compact rows for fast browsing)
     val paired = displayedVaultCards.chunked(2)
     items(paired, key = { pair -> pair.joinToString("-") { it.id.toString() } }) { rowCards ->
       Row(
@@ -843,7 +1053,7 @@ fun CrucibleForgePane(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
       ) {
         rowCards.forEach { card ->
-          ForgeShardCard(
+          ForgeCardTile(
             card = card,
             selected = card.id in anvilIds,
             onClick = {
@@ -936,18 +1146,157 @@ fun CrucibleForgePane(
       modifier = Modifier.fillMaxSize()
     )
   }
+  if (showBreakConfirmation) {
+    AlertDialog(
+      onDismissRequest = { showBreakConfirmation = false },
+      title = { Text("Break down selected cards?") },
+      text = {
+        Text(
+          "This permanently consumes ${anvilCards.size} selected card(s), creating one Domain shard and one Form shard per card."
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            if (viewModel.breakSelectedCards()) {
+              selectedFragmentIds = emptySet()
+            }
+            showBreakConfirmation = false
+          }
+        ) {
+          Text("Break cards")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showBreakConfirmation = false }) {
+          Text("Cancel")
+        }
+      }
+    )
+  }
   }
 }
 
 @Composable
-private fun ForgeShardCard(
+private fun RedFoxMotorcycleArt(modifier: Modifier = Modifier) {
+  Canvas(
+    modifier = modifier
+      .fillMaxWidth()
+      .height(64.dp)
+      .clip(RoundedCornerShape(7.dp))
+      .testTag("red_fox_motorcycle_art")
+  ) {
+    val w = size.width
+    val h = size.height
+    val foxRed = Color(0xFFE14B3F)
+    val cream = Color(0xFFFFD6AF)
+    val wheelY = h * 0.78f
+    val rearWheel = Offset(w * 0.28f, wheelY)
+    val frontWheel = Offset(w * 0.76f, wheelY)
+    val hubRadius = h * 0.065f
+
+    drawRect(color = Color(0xFF210D13))
+    drawRect(
+      color = Color(0xFF120D12),
+      topLeft = Offset(0f, h * 0.82f),
+      size = Size(w, h * 0.18f)
+    )
+    drawLine(
+      color = Color(0xFF8A3031),
+      start = Offset(0f, h * 0.82f),
+      end = Offset(w, h * 0.82f),
+      strokeWidth = 1.5.dp.toPx()
+    )
+    drawLine(
+      color = Color(0xFFFF7B4D).copy(alpha = 0.7f),
+      start = Offset(w * 0.06f, h * 0.25f),
+      end = Offset(w * 0.30f, h * 0.25f),
+      strokeWidth = 2.dp.toPx(),
+      cap = StrokeCap.Round
+    )
+    drawLine(
+      color = Color(0xFFFF7B4D).copy(alpha = 0.45f),
+      start = Offset(w * 0.09f, h * 0.36f),
+      end = Offset(w * 0.23f, h * 0.36f),
+      strokeWidth = 1.dp.toPx(),
+      cap = StrokeCap.Round
+    )
+
+    val tail = Path().apply {
+      moveTo(w * 0.43f, h * 0.49f)
+      cubicTo(w * 0.31f, h * 0.38f, w * 0.24f, h * 0.48f, w * 0.33f, h * 0.59f)
+    }
+    drawPath(
+      path = tail,
+      color = foxRed,
+      style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round)
+    )
+    drawPath(
+      path = tail,
+      color = cream,
+      style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+    )
+
+    listOf(rearWheel, frontWheel).forEach { wheel ->
+      drawCircle(Color(0xFF08090C), radius = h * 0.19f, center = wheel)
+      drawCircle(
+        color = Color(0xFFB7B7B8),
+        radius = h * 0.12f,
+        center = wheel,
+        style = Stroke(width = 1.5.dp.toPx())
+      )
+      drawCircle(Color(0xFFE14B3F), radius = hubRadius, center = wheel)
+    }
+
+    val engine = Offset(w * 0.53f, h * 0.66f)
+    drawLine(Color(0xFFD4D5D8), rearWheel, engine, 2.5.dp.toPx(), StrokeCap.Round)
+    drawLine(Color(0xFFD4D5D8), engine, frontWheel, 2.5.dp.toPx(), StrokeCap.Round)
+    drawLine(Color(0xFFD4D5D8), Offset(w * 0.48f, h * 0.48f), engine, 2.dp.toPx(), StrokeCap.Round)
+    drawLine(Color(0xFFD4D5D8), Offset(w * 0.65f, h * 0.44f), frontWheel, 2.dp.toPx(), StrokeCap.Round)
+    drawLine(Color(0xFFBFC1C6), Offset(w * 0.67f, h * 0.44f), Offset(w * 0.74f, h * 0.37f), 2.dp.toPx(), StrokeCap.Round)
+    drawLine(Color(0xFFBFC1C6), Offset(w * 0.44f, h * 0.43f), Offset(w * 0.52f, h * 0.43f), 3.dp.toPx(), StrokeCap.Round)
+
+    drawOval(
+      color = foxRed,
+      topLeft = Offset(w * 0.43f, h * 0.37f),
+      size = Size(w * 0.25f, h * 0.22f)
+    )
+    drawCircle(foxRed, radius = h * 0.13f, center = Offset(w * 0.64f, h * 0.32f))
+    val ears = Path().apply {
+      moveTo(w * 0.56f, h * 0.26f)
+      lineTo(w * 0.57f, h * 0.11f)
+      lineTo(w * 0.63f, h * 0.24f)
+      close()
+      moveTo(w * 0.64f, h * 0.24f)
+      lineTo(w * 0.70f, h * 0.13f)
+      lineTo(w * 0.71f, h * 0.30f)
+      close()
+    }
+    drawPath(ears, foxRed)
+    drawCircle(cream, radius = h * 0.045f, center = Offset(w * 0.68f, h * 0.34f))
+    drawCircle(Color(0xFF22151A), radius = h * 0.014f, center = Offset(w * 0.68f, h * 0.32f))
+    drawLine(
+      color = Color(0xFFFFC45B),
+      start = Offset(w * 0.48f, h * 0.60f),
+      end = Offset(w * 0.58f, h * 0.60f),
+      strokeWidth = 4.dp.toPx(),
+      cap = StrokeCap.Round
+    )
+  }
+}
+
+@Composable
+private fun ForgeCardTile(
   card: ForgeCard,
   selected: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
-  val border = if (selected) card.domain.veinColor else OutlineBorder
-  val bg = if (selected) card.domain.veinColor.copy(alpha = 0.14f) else BasaltSurface
+  val accent = if (card.id == RED_FOX_CARD_ID) Color(0xFFE14B3F) else card.domain.veinColor
+  val border = if (selected || card.id == RED_FOX_CARD_ID) accent else OutlineBorder
+  val bg = if (selected) accent.copy(alpha = 0.14f)
+  else if (card.id == RED_FOX_CARD_ID) accent.copy(alpha = 0.06f)
+  else BasaltSurface
   val rSign = if (card.rateShift >= 0) "+" else ""
   val fSign = if (card.fundDeltaMillions >= 0) "+" else ""
   val hSign = if (card.heatDeltaC >= 0) "+" else ""
@@ -960,7 +1309,7 @@ private fun ForgeShardCard(
       .minimumInteractiveComponentSize()
       .clip(RoundedCornerShape(10.dp))
       .clickable(onClick = onClick)
-      .testTag("forge_shard_${card.id}")
+      .testTag("forge_card_${card.id}")
   ) {
     Column(
       modifier = Modifier.padding(10.dp),
@@ -976,20 +1325,20 @@ private fun ForgeShardCard(
             modifier = Modifier
               .size(6.dp)
               .clip(CircleShape)
-              .background(card.domain.veinColor)
+              .background(accent)
           )
           Spacer(modifier = Modifier.width(5.dp))
           Text(
             text = card.code,
             fontFamily = JetBrainsMonoFontFamily,
             fontSize = 9.sp,
-            color = card.domain.veinColor
+            color = accent
           )
         }
         Icon(
           imageVector = if (selected) Icons.Default.Close else Icons.Default.Add,
-          contentDescription = if (selected) "Remove shard" else "Add shard to anvil",
-          tint = if (selected) card.domain.veinColor else DimSlate,
+          contentDescription = if (selected) "Remove card" else "Add card to anvil",
+          tint = if (selected) accent else DimSlate,
           modifier = Modifier.size(13.dp)
         )
       }
@@ -1004,6 +1353,10 @@ private fun ForgeShardCard(
         maxLines = 2,
         overflow = TextOverflow.Ellipsis
       )
+
+      if (card.id == RED_FOX_CARD_ID) {
+        RedFoxMotorcycleArt()
+      }
 
       Text(
         text = card.epigram,
@@ -1122,7 +1475,7 @@ private fun PermanentScarCard(
       }
 
       Text(
-        text = "${scar.alloyName} · ${scar.cardIds.size} shards",
+        text = "${scar.alloyName} · ${scar.cardIds.size} cards",
         fontFamily = CinzelFontFamily,
         fontSize = 13.sp,
         color = AlabasterWhite

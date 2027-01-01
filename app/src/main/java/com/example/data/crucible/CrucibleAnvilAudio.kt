@@ -17,7 +17,7 @@ object CrucibleAnvilAudio {
   @Volatile
   var isMuted: Boolean = false
 
-  fun playShardTap(cardCount: Int) {
+  fun playCardTap(cardCount: Int) {
     if (isMuted) return
     val baseFreq = 520.0 + (cardCount.coerceIn(1, 12) * 34.0)
     playTone(

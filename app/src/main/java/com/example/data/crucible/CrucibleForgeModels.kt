@@ -8,6 +8,7 @@ import com.example.ui.theme.EmpiricalCyan
 import com.example.ui.theme.MutedSlate
 import com.example.ui.theme.SurplusGreen
 import com.example.ui.theme.WarningAmber
+import kotlin.math.roundToInt
 
 enum class ForgeDomain(
   val label: String,
@@ -34,13 +35,13 @@ enum class ForgeVerdict(val label: String, val color: Color) {
 }
 
 enum class AlloyTier(val label: String, val flavor: String) {
-  DUAL_STRIKE("Dual Strike", "Two shards touch and the metal sings."),
-  TRIAD_ALLOY("Triad Alloy", "Three shards braid and a new alloy is born."),
+  DUAL_STRIKE("Dual Strike", "Two cards touch and the metal sings."),
+  TRIAD_ALLOY("Triad Alloy", "Three cards braid and a new alloy is born."),
   QUAD_TEMPER("Quad Temper", "Four edges lock under measured heat."),
   QUINTUPLE_BRAID("Quintuple Braid", "Five desires fuse into a single spine."),
   SEPTET_CRUCIBLE("Septet Crucible", "Seven currents answer each other in fire."),
   HIGH_LATTICE("High Lattice", "A dense covenant scarred across the anvil."),
-  SOVEREIGN_INTERLOCK("Sovereign Interlock", "Twelve shards interlock — the Crucible remembers its shape.");
+  SOVEREIGN_INTERLOCK("Sovereign Interlock", "Twelve cards interlock — the Crucible remembers its shape.");
 
   companion object {
     fun forCount(count: Int): AlloyTier = when {
@@ -56,7 +57,7 @@ enum class AlloyTier(val label: String, val flavor: String) {
 }
 
 data class ForgeCard(
-  val id: Int, // 1..1680
+  val id: Int, // 1..1961
   val code: String, // "#0001"
   val title: String,
   val domain: ForgeDomain,
@@ -66,6 +67,17 @@ data class ForgeCard(
   val fundDeltaMillions: Double, // +/- treasury vein shift
   val heatDeltaC: Int, // temperature impulse when struck
   val epigram: String
+)
+
+enum class CardFragmentPart(val label: String) {
+  DOMAIN("Domain"),
+  FORM("Form")
+}
+
+data class CardFragment(
+  val fragmentId: Long,
+  val part: CardFragmentPart,
+  val sourceCard: ForgeCard
 )
 
 data class ForgePreview(
@@ -107,11 +119,31 @@ data class ForgeScar(
 
 data class ForgeArchiveState(
   val temperatureC: Int = BASE_FORGE_TEMP_C,
+  val cauldronHeatRemainderHalfC: Int = 0,
   val currentRatePercent: Double = BASE_FORGE_RATE_PERCENT,
   val totalFundVeinsMillions: Double = 0.0,
   val domainVeinTotals: Map<String, Double> = emptyMap(),
-  val scars: List<ForgeScar> = emptyList()
+  val scars: List<ForgeScar> = emptyList(),
+  val cardFragments: List<CardFragment> = emptyList(),
+  val residualCards: List<ForgeCard> = emptyList(),
+  val nextFragmentId: Long = 1L,
+  val nextResidualNumber: Int = 1
 )
+
+data class CauldronHeatGain(
+  val wholeDegreesC: Int,
+  val remainderHalfC: Int
+)
+
+fun calculateCauldronHeatGain(shardCount: Int, remainderHalfC: Int): CauldronHeatGain {
+  require(shardCount >= 0)
+  require(remainderHalfC in 0..1)
+  val totalHalfDegrees = shardCount * 15 + remainderHalfC
+  return CauldronHeatGain(
+    wholeDegreesC = totalHalfDegrees / 2,
+    remainderHalfC = totalHalfDegrees % 2
+  )
+}
 
 const val BASE_FORGE_TEMP_C = 860
 const val MIN_FORGE_TEMP_C = 640
@@ -121,12 +153,44 @@ const val MIN_FORGE_RATE_PERCENT = 0.0
 const val MAX_FORGE_RATE_PERCENT = 10.0 // Hard suggested raise cap rule (0%-10%, never above)
 const val MIN_ANVIL_CARDS = 2
 const val MAX_ANVIL_CARDS = 12
-const val TOTAL_FORGE_CARDS = 1680
+const val RED_FOX_CARD_ID = 1961
+const val TOTAL_FORGE_CARDS = 1961
 
 // Myth Egg daily progression defaults
 const val DEFAULT_BEGAN_DATE_KEY = "2026-10-31"
 const val STARTER_HAND_SIZE = 9
 const val STARTER_EGG_COUNT = 3
+
+fun buildResidualCard(
+  domainFragment: CardFragment,
+  formFragment: CardFragment,
+  residualNumber: Int
+): ForgeCard {
+  require(domainFragment.part == CardFragmentPart.DOMAIN)
+  require(formFragment.part == CardFragmentPart.FORM)
+  require(domainFragment.sourceCard.id != formFragment.sourceCard.id)
+  require(residualNumber > 0)
+
+  val domainCard = domainFragment.sourceCard
+  val formCard = formFragment.sourceCard
+  fun blended(valueA: Double, valueB: Double): Double =
+    (((valueA + valueB) / 2.0) * 0.8 * 10.0).roundToInt() / 10.0
+
+  return ForgeCard(
+    id = -residualNumber,
+    code = String.format(java.util.Locale.US, "R-%04d", residualNumber),
+    title = "Residual ${domainCard.domain.label} ${formCard.form}",
+    domain = domainCard.domain,
+    form = formCard.form,
+    stance = "Residual",
+    rateShift = blended(domainCard.rateShift, formCard.rateShift)
+      .coerceIn(-1.2, 1.6),
+    fundDeltaMillions = blended(domainCard.fundDeltaMillions, formCard.fundDeltaMillions),
+    heatDeltaC = ((domainCard.heatDeltaC + formCard.heatDeltaC) / 2.0 * 0.8).roundToInt(),
+    epigram = "A residual ${domainCard.domain.label.lowercase()} current carries traces of " +
+      "${domainCard.title} and ${formCard.title}."
+  )
+}
 
 enum class MythEggTier(val label: String, val baseValue: Int, val color: Color) {
   SOLAR_MYTHIC("Solar Mythic", 1000, EmpiricalCyan),
@@ -308,7 +372,7 @@ fun pickMythRelic(tier: MythEggTier, eggNumber: Int): String {
     MythEggTier.GILDED_FABLE -> listOf("Amber Compass", "Gilded Tongs", "Civic Mirror Seal")
     MythEggTier.EMBER_RELIC -> listOf("Cinder Chisel", "Warm Ash Vial", "Kiln Tally Key")
     MythEggTier.ASH_BOUND -> listOf("Dull Iron Nail", "Soot Ribbon", "Weathered Ledger Pin")
-    MythEggTier.CRACKED_HOLLOW -> listOf("Split Shell Shard", "Cold Flake", "Cracked Lens")
+    MythEggTier.CRACKED_HOLLOW -> listOf("Split Shell Card", "Cold Flake", "Cracked Lens")
   }
   return options[eggNumber % options.size]
 }
@@ -321,12 +385,12 @@ fun pickThermalEssence(tier: MythEggTier): Pair<String, Int> = when (tier) {
   MythEggTier.CRACKED_HOLLOW -> "Wild Flare (+45°C)" to 45
 }
 
-fun bonusShardCountForTier(tier: MythEggTier): Int = when (tier) {
-  MythEggTier.SOLAR_MYTHIC -> 2 // 3 total shards
-  MythEggTier.GILDED_FABLE -> 1 // 2 total shards
-  MythEggTier.EMBER_RELIC -> 1 // 2 total shards
-  MythEggTier.ASH_BOUND -> 0 // 1 total shard
-  MythEggTier.CRACKED_HOLLOW -> 0 // 1 total shard
+fun bonusCardCountForTier(tier: MythEggTier): Int = when (tier) {
+  MythEggTier.SOLAR_MYTHIC -> 2 // 3 total cards
+  MythEggTier.GILDED_FABLE -> 1 // 2 total cards
+  MythEggTier.EMBER_RELIC -> 1 // 2 total cards
+  MythEggTier.ASH_BOUND -> 0 // 1 total card
+  MythEggTier.CRACKED_HOLLOW -> 0 // 1 total card
 }
 
 fun veinBonusForTier(tier: MythEggTier): Double = when (tier) {

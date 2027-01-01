@@ -6,16 +6,17 @@ import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /**
- * Deterministic generator for all 1,680 Crucible shards:
- * 10 Domains × 12 Civic Forms × 14 Measured Stances = 1,680 unique cards.
+ * Deterministic generator for the 1,960-card civic catalog plus an original showcase card.
  * Zero network cost, zero memory waste, instant lookup and combinatorial forging.
  */
 object CrucibleForgeCatalog {
 
-  private val forms = listOf(
+  private val establishedForms = listOf(
     "Warrant", "Tax Cap", "Compact", "Commons", "Reserve", "Audit",
     "Dividend", "Bridge", "Charter", "Corridor", "Levy", "Sanctuary"
   )
+
+  private val newForms = listOf("Mutual Aid", "Restoration")
 
   private val stances = listOf(
     "Tempered", "Open-Book", "Sunlit", "Ironclad", "Slow-Burn", "Measured", "Covenant",
@@ -45,14 +46,17 @@ object CrucibleForgeCatalog {
   val allCards: List<ForgeCard> by lazy {
     val result = ArrayList<ForgeCard>(TOTAL_FORGE_CARDS)
     var id = 1
-    ForgeDomain.entries.forEachIndexed { dIdx, domain ->
-      forms.forEachIndexed { fIdx, form ->
+    fun appendForms(domain: ForgeDomain, domainIndex: Int, forms: List<String>, formOffset: Int) {
+      forms.forEachIndexed { formIndex, form ->
+        val fIdx = formIndex + formOffset
         stances.forEachIndexed { sIdx, stance ->
-          val seed = id * 31 + dIdx * 97 + fIdx * 13 + sIdx * 7
-          val rawRate = when (fIdx) {
-            1, 10 -> 0.2 + ((seed % 9) * 0.12) // Tax Cap / Levy nudge slightly up
-            4, 5 -> -0.35 + ((seed % 7) * 0.08) // Reserve / Audit stabilize or trim
-            6 -> -0.45 + ((seed % 6) * 0.1) // Dividend eases burden
+          val seed = id * 31 + domainIndex * 97 + fIdx * 13 + sIdx * 7
+          val rawRate = when {
+            form == "Mutual Aid" -> -0.3 + ((seed % 9) * 0.07)
+            form == "Restoration" -> -0.2 + ((seed % 8) * 0.06)
+            fIdx == 1 || fIdx == 10 -> 0.2 + ((seed % 9) * 0.12) // Tax Cap / Levy nudge slightly up
+            fIdx == 4 || fIdx == 5 -> -0.35 + ((seed % 7) * 0.08) // Reserve / Audit stabilize or trim
+            fIdx == 6 -> -0.45 + ((seed % 6) * 0.1) // Dividend eases burden
             else -> ((seed % 11) - 5) * 0.14
           }
           val rateShift = ((rawRate * 10.0).roundToInt() / 10.0).coerceIn(-1.2, 1.6)
@@ -66,6 +70,7 @@ object CrucibleForgeCatalog {
           val fundDelta = ((rawFund * 10.0).roundToInt() / 10.0)
 
           val heatDelta = when {
+            form == "Restoration" -> -12 + (seed % 25)
             domain == ForgeDomain.STEWARDSHIP || form == "Audit" -> -18 + (seed % 26)
             domain == ForgeDomain.ECOLOGY || form == "Sanctuary" -> -12 + (seed % 32)
             form == "Tax Cap" || form == "Levy" -> 22 + (seed % 34)
@@ -73,8 +78,15 @@ object CrucibleForgeCatalog {
           }
 
           val title = "$stance ${domain.label} $form"
-          val epigram = "${epigramStarts[(dIdx + fIdx + sIdx) % epigramStarts.size]} " +
-            epigramEnds[(dIdx * 3 + fIdx + sIdx * 2) % epigramEnds.size]
+          val epigram = when (form) {
+            "Mutual Aid" ->
+              "${domain.label} mutual aid sends help where people need it and records who benefits."
+            "Restoration" ->
+              "${domain.label} restoration repairs worn systems and tests whether improvements last."
+            else ->
+              "${epigramStarts[(domainIndex + fIdx + sIdx) % epigramStarts.size]} " +
+                epigramEnds[(domainIndex * 3 + fIdx + sIdx * 2) % epigramEnds.size]
+          }
 
           result.add(
             ForgeCard(
@@ -94,6 +106,29 @@ object CrucibleForgeCatalog {
         }
       }
     }
+
+    // Keep established card IDs unchanged; new forms occupy IDs after the original catalog.
+    ForgeDomain.entries.forEachIndexed { domainIndex, domain ->
+      appendForms(domain, domainIndex, establishedForms, formOffset = 0)
+    }
+    ForgeDomain.entries.forEachIndexed { domainIndex, domain ->
+      appendForms(domain, domainIndex, newForms, formOffset = establishedForms.size)
+    }
+    result.add(
+      ForgeCard(
+        id = RED_FOX_CARD_ID,
+        code = String.format(Locale.US, "#%04d", RED_FOX_CARD_ID),
+        title = "Red Fox Courier",
+        domain = ForgeDomain.TRANSIT,
+        form = "Motorcycle",
+        stance = "Scarlet Runner",
+        rateShift = -0.2,
+        fundDeltaMillions = -2.4,
+        heatDeltaC = 11,
+        epigram = "Redline runs hot; the fox delivers the warning before the bridge goes dark."
+      )
+    )
+
     result
   }
 

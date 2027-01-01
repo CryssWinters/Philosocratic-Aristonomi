@@ -98,7 +98,7 @@ fun CrucibleLedgerScreen(
   onOpenCrucibleForging: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
-  // 0: Forge (Living Archive of 1,680 shards), 1: Runs & Faundesk, 2: Codex
+  // 0: Forge (Living Archive of 1,961 cards), 1: Runs & Faundesk, 2: Codex
   var sectionTab by rememberSaveable { mutableIntStateOf(0) }
 
   Column(
